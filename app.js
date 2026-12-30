@@ -123,7 +123,7 @@ const customers = () => {
   return [...m.values()];
 };
 const stockOf = name => (S.boot.stock[name] || 0) - waiting().reduce((a, o) => a + o.view.lines.reduce((x, l) => x + (l.name === name ? l.pieces : 0), 0), 0);
-const inCart = name => S.cart.reduce((a, l) => a + (l.name === name ? l.qty * l.per : 0), 0);
+const inCart = name => S.cart.reduce((a, l) => a + (l.name === name ? (l.qty + (l.free || 0)) * l.per : 0), 0);
 const qtyText = (n, p) => { if (p.per <= 1) return money(n) + ' ' + p.piece; const s = n < 0 ? '-' : '', a = Math.abs(n), c = Math.floor(a / p.per), r = a % p.per; return s + (c ? money(c) + ' ลัง' + (r ? ' ' + r + ' ' + p.piece : '') : r + ' ' + p.piece); };
 const ago = k => { if (!k) return 'ยังไม่เคยซื้อ'; const d = diffDays(today(), k); return d <= 0 ? 'ซื้อล่าสุดวันนี้' : d === 1 ? 'ซื้อล่าสุดเมื่อวาน' : 'ซื้อล่าสุด ' + money(d) + ' วันก่อน'; };
 const dueText = k => { const d = diffDays(k, today()); return d < 0 ? 'เกินกำหนด ' + -d + ' วัน' : d === 0 ? 'ครบกำหนดวันนี้' : 'อีก ' + d + ' วัน'; };
@@ -189,7 +189,7 @@ const total = () => r2(S.cart.reduce((a, l) => a + l.qty * l.price, 0));
 function billView() {
   const c = S.cust;
   return `<button class="btn quiet sm onlynarrow" data-act="closebill" style="background:#fff">กลับไปเลือกสินค้า</button><div class="slip"><div class="who">${c ? `<div class="row"><div class="grow"><b style="font-weight:650;font-size:19px">${esc(c.name)}</b><br><span class="mute small">${esc(c.phone)}</span></div><button class="btn quiet sm" data-act="nocust">เปลี่ยน</button></div>` : '<b>บิลใหม่</b><br><span class="mute">เลือกลูกค้าก่อนเริ่มขาย</span>'}</div>
-    <ul class="lines" data-keep="lines">${S.cart.map((l, i) => `<li><div class="row"><span class="grow" style="font-weight:550">${esc(l.name)}</span><b class="num">${money(l.qty * l.price)}</b></div><div class="step"><button data-act="dec" data-v="${i}" aria-label="ลด ${esc(l.name)}">−</button><input class="num" inputmode="numeric" data-qty="${i}" value="${l.qty}" aria-label="จำนวน ${esc(l.name)}"><button data-act="inc" data-v="${i}" aria-label="เพิ่ม ${esc(l.name)}">+</button><span class="mute small num">${esc(l.unitName)} ละ ${money(l.price)}</span></div></li>`).join('')}</ul>
+    <ul class="lines" data-keep="lines">${S.cart.map((l, i) => `<li><div class="row"><span class="grow" style="font-weight:550">${esc(l.name)}</span><b class="num">${money(l.qty * l.price)}</b></div><div class="step"><button data-act="dec" data-v="${i}" aria-label="ลด ${esc(l.name)}">−</button><input class="num" inputmode="numeric" data-qty="${i}" value="${l.qty}" aria-label="จำนวน ${esc(l.name)}"><button data-act="inc" data-v="${i}" aria-label="เพิ่ม ${esc(l.name)}">+</button><button class="deal num" data-act="deal" data-v="${i}"><span>${esc(l.unitName)}ละ ${money(l.price)}</span>${l.free ? `<span class="chip g">แถม ${money(l.free)}</span>` : '<small>แก้ราคา/แถม</small>'}</button></div></li>`).join('')}</ul>
     <div class="sum"><span>รวม</span><span class="num">${money(total())}</span></div></div>
     <button class="btn big full" data-act="checkout" ${S.cart.length && c ? '' : 'disabled'}>รับชำระเงิน</button>`;
 }
@@ -211,8 +211,10 @@ async function run(form, fn) {
 function newCustDialog() {
   dialog(`<form>${head('ลูกค้าใหม่')}<label class="f" style="margin:0">ชื่อร้านหรือชื่อลูกค้า<input name="name" required maxlength="120" value="${esc(/\d{4}/.test(S.find) ? '' : S.find)}"></label>
     <div class="two"><label class="f">เบอร์โทร<input name="phone" type="tel" required maxlength="40" value="${esc(/^[\d\s-]{4,}$/.test(S.find) ? S.find : '')}"></label><label class="f">ชื่อผู้ติดต่อ (ไม่บังคับ)<input name="contact" maxlength="80"></label>
-    <label class="f">จังหวัด<input name="province" maxlength="60"></label><label class="f">อีเมล (ไม่บังคับ)<input name="email" type="email" maxlength="120"></label></div>
+    <label class="f">จังหวัด<input name="province" maxlength="60" list="provs"><datalist id="provs">${[...new Set(customers().map(c => c.province).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th')).map(v => `<option value="${esc(v)}">`).join('')}</datalist></label><label class="f">ภาค<select name="region"><option value="">เลือกภาค</option>${(S.boot.regions || []).map(r => `<option>${esc(r)}</option>`).join('')}</select></label><label class="f">อีเมล (ไม่บังคับ)<input name="email" type="email" maxlength="120"></label></div>
     <label class="f">ที่อยู่<textarea name="address" rows="2" maxlength="300"></textarea></label><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:18px">ใช้ลูกค้ารายนี้</button></form>`, d => {
+    // the same province was used before: suggest its region
+    $('[name=province]', d).onchange = e => { const k = customers().find(c => c.region && c.province === e.target.value.trim()), r = $('[name=region]', d); if (k && !r.value) r.value = k.region; };
     $('form', d).onsubmit = e => {
       e.preventDefault(); const c = Object.fromEntries(new FormData(e.target)); Object.keys(c).forEach(k => { c[k] = c[k].trim(); });
       const ph = c.phone.replace(/\D/g, '');
@@ -225,10 +227,26 @@ function newCustDialog() {
   });
 }
 
+function dealDialog(i) {
+  const l = S.cart[i];
+  dialog(`<form>${head(esc(l.name))}<div class="two"><label class="f" style="margin:0">ราคาต่อ${esc(l.unitName)} (บาท)<input name="price" class="in money num" inputmode="decimal" value="${l.price}" required></label><label class="f" style="margin:0">แถม (${esc(l.unitName)})<input name="free" class="in money num" inputmode="numeric" value="${l.free || ''}" placeholder="0"></label></div>
+    <p class="mute small" style="margin-top:8px">ราคาปกติ ${money(l.list)} บาท${l.min ? ' ราคาต่ำสุด ' + money(l.min) + ' บาท' : ''}</p><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:14px">ใช้ราคานี้</button></form>`, d => {
+    $('form', d).onsubmit = e => {
+      e.preventDefault(); const f = e.target, pr = r2(parseFloat(f.price.value.replace(/,/g, ''))), fr = f.free.value.trim() === '' ? 0 : Number(f.free.value), er = $('.err', d);
+      if (!(pr > 0)) return void (er.textContent = 'กรุณาใส่ราคา');
+      if (l.min && pr < l.min) return void (er.textContent = 'ต่ำกว่าราคาต่ำสุด ' + money(l.min) + ' บาท กรุณาขออนุมัติจากออฟฟิศ');
+      if (!Number.isInteger(fr) || fr < 0 || fr > l.qty) return void (er.textContent = 'จำนวนแถมต้องไม่เกินจำนวนที่ซื้อ');
+      l.price = pr; l.free = fr; d.close(); render();
+    };
+  });
+}
+
 function checkoutDialog() {
-  const sub = total(), c = S.cust, days = c.creditDays || 0; let pay = CASH;
+  const sub = total(), c = S.cust, days = c.creditDays || 0; let pay = CASH, later = false;
   dialog(`<form>${head('รับชำระเงิน')}<div class="seg" role="group" aria-label="วิธีชำระ">${[CASH, TRANSFER, CREDIT].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}" ${p === CREDIT && !days ? 'disabled' : ''}>${p}</button>`).join('')}</div>
     ${days ? '' : '<p class="mute small" style="margin-top:8px">ร้านนี้ยังไม่ได้รับอนุมัติเครดิต ให้ออฟฟิศกำหนดจำนวนวันเครดิตก่อน</p>'}
+    <div class="seg" role="group" aria-label="การส่งของ" style="margin-top:14px"><button type="button" data-l="" aria-pressed="true">รับของจากรถตอนนี้</button><button type="button" data-l="1" aria-pressed="false">ส่งจากโรงงานวันหลัง</button></div>
+    <div id="ldate" hidden><label class="f">วันที่ลูกค้ารับของ<input name="deliver" type="date" min="${today()}" max="${addDays(today(), 180)}"></label><p class="mute small" style="margin-top:4px">บิลนี้จะไม่ตัดสต๊อกบนรถ</p></div>
     <div class="two"><label class="f">ส่วนลด (บาท)<input name="disc" class="num" inputmode="decimal" placeholder="0"></label><label class="f">หมายเหตุ (ไม่บังคับ)<input name="note" maxlength="200"></label></div>
     <div class="sum" style="margin-top:14px"><span>ยอดสุทธิ</span><span class="num" id="net2"></span></div><div id="how"></div><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:14px">บันทึกการขาย</button></form>`, d => {
     const f = $('form', d), disc = () => r2(parseFloat(f.disc.value.replace(/,/g, '')) || 0), net = () => r2(sub - disc());
@@ -241,7 +259,8 @@ function checkoutDialog() {
     };
     how();
     d.addEventListener('click', e => {
-      const p = e.target.closest('[data-p]'), g = e.target.closest('[data-got]');
+      const p = e.target.closest('[data-p]'), g = e.target.closest('[data-got]'), l = e.target.closest('[data-l]');
+      if (l) { later = !!l.dataset.l; d.querySelectorAll('[data-l]').forEach(x => x.setAttribute('aria-pressed', x === l)); $('#ldate', d).hidden = !later; }
       if (p && !p.disabled) { pay = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); how(); }
       if (g) { f.got.value = g.dataset.got; change(); }
     });
@@ -250,19 +269,21 @@ function checkoutDialog() {
       e.preventDefault(); const er = $('.err', d), D = disc();
       if (D < 0 || D > sub) return void (er.textContent = 'ส่วนลดต้องไม่เกินยอดขาย');
       if (pay === CASH && f.got.value && parseFloat(f.got.value.replace(/,/g, '')) < net()) return void (er.textContent = 'เงินที่รับมาน้อยกว่ายอดสุทธิ');
-      if (saveSale(pay, D, f.note.value.trim(), days)) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
+      if (later && !(f.deliver.value >= today())) return void (er.textContent = 'กรุณาเลือกวันที่ลูกค้ารับของ');
+      if (saveSale(pay, D, f.note.value.trim(), days, later ? f.deliver.value : '')) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
     };
   });
 }
 
-function saveSale(pay, discount, note, days) {
+function saveSale(pay, discount, note, days, deliver) {
   const at = Date.now(), iso = bkk(at), c = S.cust, sub = total(), net = r2(sub - discount), date = iso.slice(0, 10);
   const bill = 'CV' + iso.slice(2, 10).replace(/-/g, '') + '-' + iso.slice(11, 19).replace(/:/g, '') + '-' + rnd(2);
-  const p = { bill, at, pay, discount, note, lines: S.cart.map(l => ({ code: l.code, unit: l.unit, qty: l.qty, price: l.price })) };
-  if (c.local) p.newCust = { id: c.id, name: c.name, contact: c.contact, phone: c.phone, email: c.email, address: c.address, province: c.province }; else p.custId = c.id;
+  const p = { bill, at, pay, discount, note, lines: S.cart.map(l => ({ code: l.code, unit: l.unit, qty: l.qty, price: l.price, free: l.free || 0 })) };
+  if (deliver) p.deliver = deliver;
+  if (c.local) p.newCust = { id: c.id, name: c.name, contact: c.contact, phone: c.phone, email: c.email, address: c.address, province: c.province, region: c.region }; else p.custId = c.id;
   if (pay === CREDIT) p.creditDays = days;
-  const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!c.local && !customers().some(x => x.id === c.id), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : '', paid: pay === CREDIT ? 0 : net, owed: pay === CREDIT ? net : 0, status: OK, note, waiting: true,
-    lines: S.cart.map(l => ({ name: l.name, unit: l.unitName, qty: l.qty, price: l.price, total: r2(l.qty * l.price), pieces: l.qty * l.per })) };
+  const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!c.local && !customers().some(x => x.id === c.id), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : '', paid: pay === CREDIT ? 0 : net, owed: pay === CREDIT ? net : 0, status: OK, note, deliver: deliver || date, toSend: !!deliver, waiting: true,
+    lines: S.cart.map(l => ({ name: l.name, unit: l.unitName, qty: l.qty, price: l.price, total: r2(l.qty * l.price), free: l.free || 0, pieces: deliver ? 0 : (l.qty + (l.free || 0)) * l.per })) };
   S.out.push({ type: 'sale', p, view });
   if (!saveOut() && !DEMO) { S.out.pop(); saveOut(); return false; }
   S.last = view; S.lastMail = c.email || ''; S.cart = []; S.cust = null; S.open = false; S.find = '';
@@ -289,11 +310,12 @@ async function drawReceipt(b) {
     y += 22; T(receiptTitle(b), W / 2, 32, 700, '#AE2820', 'center'); y += 46;
     [['เลขบิล', b.bill], ['วันที่', thDate(b.date) + ' ' + b.time + ' น.'], ['ลูกค้า', b.cust], ['พนักงานขาย', b.seller]].forEach(([k, v]) => { T(k, P, 22, 500, '#66727A'); g.font = '600 22px Anuphan'; wrap(v, W - P * 2 - 150).forEach(t => { T(t, W - P, 22, 600, 0, 'right'); y += 33; }); });
     y += 2; rule(); y += 38;
-    b.lines.forEach(l => { g.font = '600 24px Anuphan'; const n = wrap(l.name, W - P * 2 - 170); T(money(l.total), W - P, 24, 700, 0, 'right'); n.forEach(t => { T(t, P, 24, 600); y += 32; }); T(money(l.qty) + ' ' + l.unit + ' x ' + money(l.price), P, 20, 500, '#66727A'); y += 40; });
+    b.lines.forEach(l => { g.font = '600 24px Anuphan'; const n = wrap(l.name, W - P * 2 - 170); T(money(l.total), W - P, 24, 700, 0, 'right'); n.forEach(t => { T(t, P, 24, 600); y += 32; }); T(money(l.qty) + ' ' + l.unit + ' x ' + money(l.price) + (l.free ? '   แถม ' + money(l.free) + ' ' + l.unit : ''), P, 20, 500, '#66727A'); y += 40; });
     y -= 8; rule(); y += 40;
     if (b.disc) { T('รวม', P, 22); T(money(b.sub), W - P, 22, 500, 0, 'right'); y += 34; T('ส่วนลด', P, 22); T('-' + money(b.disc), W - P, 22, 500, 0, 'right'); y += 40; }
     y += 8; T('ยอดสุทธิ', P, 30, 700); T(money(b.net) + ' บาท', W - P, 38, 700, '#AE2820', 'right'); y += 44;
     T('ชำระโดย', P, 22); T(b.pay, W - P, 22, 600, 0, 'right'); y += 34;
+    if (b.deliver && b.deliver !== b.date) { T('วันที่ส่งของ', P, 22); T(thDate(b.deliver), W - P, 22, 600, 0, 'right'); y += 34; }
     if (b.due) { T('ครบกำหนดชำระ', P, 22); T(thDate(b.due), W - P, 22, 600, 0, 'right'); y += 34; }
     y += 24; if (co.footer) { T(co.footer, W / 2, 22, 500, 0, 'center'); y += 32; } T('เอกสารนี้ไม่ใช่ใบกำกับภาษี', W / 2, 18, 500, '#66727A', 'center');
     if (b.status !== OK && real) { g.save(); g.translate(W / 2, y / 2); g.rotate(-.4); g.font = '700 110px Anuphan'; g.globalAlpha = .22; g.fillStyle = '#AE2820'; g.textAlign = 'center'; g.fillText('ยกเลิก', 0, 0); g.restore(); }
@@ -311,7 +333,7 @@ const lineText = t => window.open('https://line.me/R/share?text=' + encodeURICom
 async function share(b) {
   const f = shots[b.bill];
   if (f && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  lineText([S.boot.company.name, receiptTitle(b) + ' ' + b.bill, 'วันที่ ' + thDate(b.date), 'ลูกค้า ' + b.cust, ...b.lines.map(l => `- ${l.name} ${money(l.qty)} ${l.unit} = ${money(l.total)}`), b.disc ? 'ส่วนลด ' + money(b.disc) : '', 'ยอดสุทธิ ' + money(b.net) + ' บาท (' + b.pay + ')', b.due ? 'ครบกำหนดชำระ ' + thDate(b.due) : ''].filter(Boolean).join('\n'));
+  lineText([S.boot.company.name, receiptTitle(b) + ' ' + b.bill, 'วันที่ ' + thDate(b.date), 'ลูกค้า ' + b.cust, ...b.lines.map(l => `- ${l.name} ${money(l.qty)} ${l.unit} = ${money(l.total)}${l.free ? ' (แถม ' + money(l.free) + ')' : ''}`), b.deliver && b.deliver !== b.date ? 'วันที่ส่งของ ' + thDate(b.deliver) : '', b.disc ? 'ส่วนลด ' + money(b.disc) : '', 'ยอดสุทธิ ' + money(b.net) + ' บาท (' + b.pay + ')', b.due ? 'ครบกำหนดชำระ ' + thDate(b.due) : ''].filter(Boolean).join('\n'));
 }
 function saveImage(b) { const f = shots[b.bill]; if (!f) return toast('กำลังสร้างรูป กรุณาแตะอีกครั้ง'); const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
 function mailDialog(b) {
@@ -322,7 +344,7 @@ function mailDialog(b) {
 }
 function billDialog(b) {
   const can = b.status === OK && !b.waiting && (me().admin || b.date === today());
-  dialog(`<div class="in-d">${head('บิล ' + esc(b.cust))}<div class="done" style="grid-template-columns:1fr"><div id="rc2" style="max-width:320px;margin:auto"></div><div style="max-width:none">${b.status === OK ? shareBtns(b) : ''}${b.waiting ? '<p class="mute" style="margin-top:12px">บิลนี้ยังรอส่งเข้าระบบ</p>' : ''}${can ? `<button class="btn quiet full" data-act="void" data-v="${b.bill}">ยกเลิกบิลนี้</button>` : ''}${b.note ? `<p class="mute small" style="margin-top:12px">หมายเหตุ: ${esc(b.note)}</p>` : ''}</div></div></div>`, d => paintReceipt(b, $('#rc2', d)));
+  dialog(`<div class="in-d">${head('บิล ' + esc(b.cust))}<div class="done" style="grid-template-columns:1fr"><div id="rc2" style="max-width:320px;margin:auto"></div><div style="max-width:none">${b.status === OK ? shareBtns(b) : ''}${b.waiting ? '<p class="mute" style="margin-top:12px">บิลนี้ยังรอส่งเข้าระบบ</p>' : ''}${b.toSend && b.status === OK && !b.waiting ? `<button class="btn full" data-act="sent" data-v="${b.bill}">ลูกค้าได้รับของแล้ว</button>` : ''}${can ? `<button class="btn quiet full" data-act="void" data-v="${b.bill}">ยกเลิกบิลนี้</button>` : ''}${b.note ? `<p class="mute small" style="margin-top:12px">หมายเหตุ: ${esc(b.note)}</p>` : ''}</div></div></div>`, d => paintReceipt(b, $('#rc2', d)));
 }
 function voidDialog(b) {
   dialog(`<form>${head('ยกเลิกบิล')}<p>บิล ${esc(b.cust)} ยอด ${money(b.net)} บาท สินค้าจะกลับเข้าสต๊อกรถ</p><label class="f">เหตุผล<input name="why" required maxlength="200"></label><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">ยกเลิกบิล</button></form>`, d => {
@@ -345,8 +367,11 @@ VIEW.mine = () => {
   let bars = '';
   if (S.per !== 'day') { const by = {}; G.forEach(b => { by[b.date] = (by[b.date] || 0) + b.net; }); const mx = Math.max(1, ...Object.values(by)), n = diffDays(t, f) + 1;
     bars = `<div class="bars" role="group" aria-label="ยอดขายรายวัน">${Array.from({ length: n }, (_, i) => { const k = addDays(f, i), v = by[k] || 0; return `<button class="${v ? '' : 'z'}" data-act="goday" data-v="${k}" aria-label="${thDate(k)} ${money(v)} บาท">${S.per === 'week' && v ? `<span class="num">${money(v)}</span>` : ''}<i style="height:${Math.round(v / mx * 84)}px"></i>${S.per === 'week' ? ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'][i] : (i === 0 || (i + 1) % 5 === 0) ? i + 1 : '&nbsp;'}</button>`; }).join('')}</div>`; }
-  return salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${bars}
-    ${B.length ? `<ul class="list">${B.sort((a, b) => a.date + a.time < b.date + b.time ? 1 : -1).map(b => `<li><button data-act="bill" data-v="${b.bill}"><span class="grow"><b>${esc(b.cust)}</b> ${b.isNew ? '<span class="chip g">ลูกค้าใหม่</span>' : ''}<br><span class="mute small">${S.per === 'day' ? '' : thDate(b.date, 1) + ' '}${b.time} น. ${esc(b.lines.map(l => l.name + ' ' + money(l.qty) + ' ' + l.unit).join(', '))}</span></span>${b.waiting && waiting().some(o => o.view.bill === b.bill) ? '<span class="chip y">รอส่ง</span>' : ''}<span class="chip ${b.status !== OK ? '' : b.pay === CREDIT ? 'r' : ''}">${b.status === OK ? b.pay : 'ยกเลิก'}</span><b class="num" ${b.status === OK ? '' : 'style="text-decoration:line-through"'}>${money(b.net)}</b></button></li>`).join('')}</ul>` : '<p class="empty">ยังไม่มีการขายในช่วงนี้</p>'}`;
+  const wait = bills().filter(b => b.toSend && b.status === OK).sort((a, b) => a.deliver < b.deliver ? -1 : 1), goal = me().target;
+  const send = wait.length ? `<div class="note"><b>รอส่งของ ${wait.length} บิล</b>${wait.map(b => `<button class="waitrow" data-act="bill" data-v="${b.bill}"><span class="grow">${esc(b.cust)}</span><span>${b.deliver < today() ? 'เลยกำหนด ' : ''}${thDate(b.deliver, 1)}</span></button>`).join('')}</div>` : '';
+  const target = S.per === 'month' && goal ? `<div class="goal"><div class="row"><span class="grow">เป้าเดือนนี้ ${money(goal)} บาท</span><b class="num">${Math.floor(sum() / goal * 100)}%</b></div><div><i style="width:${Math.min(100, sum() / goal * 100)}%"></i></div></div>` : '';
+  return send + salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${target}${bars}
+    ${B.length ? `<ul class="list">${B.sort((a, b) => a.date + a.time < b.date + b.time ? 1 : -1).map(b => `<li><button data-act="bill" data-v="${b.bill}"><span class="grow"><b>${esc(b.cust)}</b> ${b.isNew ? '<span class="chip g">ลูกค้าใหม่</span>' : ''}<br><span class="mute small">${S.per === 'day' ? '' : thDate(b.date, 1) + ' '}${b.time} น. ${esc(b.lines.map(l => l.name + ' ' + money(l.qty) + ' ' + l.unit + (l.free ? ' แถม ' + money(l.free) : '')).join(', '))}</span></span>${b.toSend && b.status === OK ? '<span class="chip y">รอส่งของ</span>' : ''}${b.waiting && waiting().some(o => o.view.bill === b.bill) ? '<span class="chip y">รอส่ง</span>' : ''}<span class="chip ${b.status !== OK ? '' : b.pay === CREDIT ? 'r' : ''}">${b.status === OK ? b.pay : 'ยกเลิก'}</span><b class="num" ${b.status === OK ? '' : 'style="text-decoration:line-through"'}>${money(b.net)}</b></button></li>`).join('')}</ul>` : '<p class="empty">ยังไม่มีการขายในช่วงนี้</p>'}`;
 };
 const salesHead = label => `<div class="row wrap"><h1 class="grow">ยอดขายของฉัน</h1><div class="seg" role="group" aria-label="ช่วงเวลา">${[['day', 'วัน'], ['week', 'สัปดาห์'], ['month', 'เดือน']].map(([k, t]) => `<button data-act="per" data-v="${k}" aria-pressed="${S.per === k}">${t}</button>`).join('')}</div></div>
   <div class="row" style="margin-top:14px"><button class="btn quiet sm" data-act="prev">ก่อนหน้า</button><b class="grow" style="text-align:center;font-weight:650">${label}</b><button class="btn quiet sm" data-act="nextp" ${period()[1] >= today() ? 'disabled' : ''}>ถัดไป</button></div>`;
@@ -425,9 +450,10 @@ async function logout() {
 const ACT = {
   tab: v => { S.tab = v; S.last = null; S.open = false; S.count = null; if (v === 'mine') S.at = today(); if (v === 'day') { S.day = null; } render(); $('.main').scrollTop = 0; },
   cust: v => { S.cust = customers().find(c => c.id === v); S.find = ''; render(); }, nocust: () => { S.cust = null; S.open = false; render(); }, newcust: newCustDialog,
-  add: (v, el) => { const p = S.boot.products.find(x => x.code === v), u = el.dataset.u, l = S.cart.find(x => x.code === v && x.unit === u); if (l) l.qty++; else S.cart.push({ code: v, name: p.name, unit: u, unitName: u === 'case' ? 'ลัง' : p.piece, per: u === 'case' ? p.per : 1, price: u === 'case' ? p.casePrice : p.piecePrice, qty: 1 }); render(); },
+  add: (v, el) => { const p = S.boot.products.find(x => x.code === v), u = el.dataset.u, l = S.cart.find(x => x.code === v && x.unit === u); if (l) l.qty++; else S.cart.push({ code: v, name: p.name, unit: u, unitName: u === 'case' ? 'ลัง' : p.piece, free: 0, min: u === 'case' ? p.minCase || 0 : 0, list: u === 'case' ? p.casePrice : p.piecePrice, per: u === 'case' ? p.per : 1, price: u === 'case' ? p.casePrice : p.piecePrice, qty: 1 }); render(); },
   inc: v => { S.cart[v].qty++; render(); }, dec: v => { if (--S.cart[v].qty < 1) S.cart.splice(v, 1); if (!S.cart.length) S.open = false; render(); },
-  openbill: () => { S.open = true; render(); }, closebill: () => { S.open = false; render(); }, checkout: checkoutDialog, next: () => { S.last = null; render(); },
+  openbill: () => { S.open = true; render(); }, closebill: () => { S.open = false; render(); }, checkout: checkoutDialog, deal: v => dealDialog(+v),
+  sent: async (v, el) => { el.disabled = true; try { const r = await api('delivered', v); mergeBill(r.bill); saveBoot(); $('dialog').close(); toast('บันทึกว่าส่งของแล้ว'); render(); } catch (e) { el.disabled = false; toast(e.message); } }, next: () => { S.last = null; render(); },
   share: v => share(findBill(v)), mail: v => mailDialog(findBill(v)), save: v => saveImage(findBill(v)), bill: v => billDialog(findBill(v)), void: v => voidDialog(findBill(v)),
   per: v => { S.per = v; render(); }, prev: () => shift(-1), nextp: () => shift(1), goday: v => { if (v <= today()) { S.per = 'day'; S.at = v; render(); } },
   pay: v => payDialog(findBill(v)), remind: v => { const b = findBill(v), d = diffDays(b.due, today()); lineText(`เรียนคุณลูกค้า ${b.cust}\n${S.boot.company.name || 'J&N International'} ขอแจ้งยอดชำระค่าสินค้า บิลเลขที่ ${b.bill} จำนวน ${money(b.owed)} บาท ${d < 0 ? 'ครบกำหนดแล้วเมื่อวันที่ ' : 'จะครบกำหนดวันที่ '}${thDate(b.due)}\nรบกวนเตรียมชำระเงินด้วยนะคะ ขอบคุณค่ะ`); },
