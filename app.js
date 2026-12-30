@@ -292,7 +292,7 @@ function saveSale(pay, discount, note, days, deliver) {
 
 /* ---------- receipt ---------- */
 const receiptTitle = b => b.pay === CREDIT ? 'ใบส่งของ (เครดิต)' : 'ใบเสร็จรับเงิน';
-const shareBtns = b => `<button class="btn line full" data-act="share" data-v="${b.bill}">${icon('chat')}ส่งทาง LINE</button><button class="btn alt full" data-act="mail" data-v="${b.bill}">${icon('mail')}ส่งทางอีเมล</button><button class="btn quiet full" data-act="save" data-v="${b.bill}">บันทึกรูปใบเสร็จ</button>`;
+const shareBtns = b => `<button class="btn line full" data-act="share" data-v="${b.bill}">${icon('chat')}ส่งทาง LINE</button>${S.boot.email ? `<button class="btn alt full" data-act="mail" data-v="${b.bill}">${icon('mail')}ส่งทางอีเมล</button>` : ''}<button class="btn quiet full" data-act="save" data-v="${b.bill}">บันทึกรูปใบเสร็จ</button>`;
 function doneView() { const b = S.last; return `<div class="done"><div><h1>ขายสำเร็จ ${money(b.net)} บาท</h1><p class="mute">${esc(b.cust)} ชำระโดย${b.pay}${b.due ? ' ครบกำหนด ' + thDate(b.due) : ''}</p><div style="max-width:360px;margin-top:14px">${shareBtns(b)}<button class="btn big full" style="margin-top:26px" data-act="next">ขายรายต่อไป</button></div></div><div id="rc"></div></div>`; }
 let logo; const loadLogo = () => logo || (logo = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = $('.rail img') ? $('.rail img').src : 'img/logo.png'; }));
 const shots = {};
