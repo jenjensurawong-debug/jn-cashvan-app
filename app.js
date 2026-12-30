@@ -260,7 +260,7 @@ function itemDialog(code, unit) {
 }
 
 function checkoutDialog() {
-  const sub = total(), c = S.cust, known = c.creditDays || ''; let pay = CASH, later = false, days = known;
+  const sub = total(), c = S.cust, days = c.creditDays || 0; let pay = CASH, later = false;
   dialog(`<form>${head('รับชำระเงิน')}<div class="seg" role="group" aria-label="วิธีชำระ">${[CASH, TRANSFER, CREDIT].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}">${p}</button>`).join('')}</div>
     <div class="seg" role="group" aria-label="การส่งของ" style="margin-top:14px"><button type="button" data-l="" aria-pressed="true">รับของจากรถตอนนี้</button><button type="button" data-l="1" aria-pressed="false">ส่งจากโรงงานวันหลัง</button></div>
     <div id="ldate" hidden><label class="f">วันที่ลูกค้ารับของ<input name="deliver" type="date" min="${today()}" max="${addDays(today(), 180)}"></label><p class="mute small" style="margin-top:4px">บิลนี้จะไม่ตัดสต๊อกบนรถ</p></div>
@@ -272,26 +272,23 @@ function checkoutDialog() {
       $('#net2', d).textContent = money(net());
       if (pay === CASH) { const n = net(), opts = [...new Set([n, Math.ceil(n / 100) * 100, Math.ceil(n / 500) * 500, Math.ceil(n / 1000) * 1000])].slice(0, 4);
         $('#how', d).innerHTML = `<label class="f">รับเงินมา (บาท)<input name="got" class="in money num" inputmode="decimal"></label><div class="quick">${opts.map(o => `<button type="button" class="num" data-got="${o}">${o === n ? 'พอดี' : money(o)}</button>`).join('')}</div><p id="chg" style="margin-top:8px;font-weight:650;font-size:20px;min-height:1.5em"></p>`;
-      } else $('#how', d).innerHTML = pay === CREDIT ? `<label class="f">เครดิตกี่วัน<input name="days" class="in money num" inputmode="numeric" value="${days}" placeholder="เช่น 30"></label><div class="quick">${[7, 15, 30, 45, 60].map(n => `<button type="button" class="num" data-days="${n}">${n} วัน</button>`).join('')}</div><p id="due" style="margin-top:8px;font-weight:600;min-height:1.5em"></p>` : '<div class="note" style="margin:8px 0 0">ตรวจว่าเงินโอนเข้าบัญชีบริษัทแล้วก่อนส่งของ</div>';
+      } else $('#how', d).innerHTML = pay === CREDIT ? (days ? `<div class="note" style="margin:8px 0 0">เครดิต <b>${days} วัน</b> ตามที่ออฟฟิศอนุมัติ<br>ครบกำหนดชำระ <b>${thDate(addDays(today(), days))}</b></div>` : '<div class="note" style="margin:8px 0 0">ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อนเปิดบิล</div>') : '<div class="note" style="margin:8px 0 0">ตรวจว่าเงินโอนเข้าบัญชีบริษัทแล้วก่อนส่งของ</div>';
     };
-    const okDays = () => { const n = Number(String(days).trim()); return Number.isInteger(n) && n >= 1 && n <= 120 ? n : 0; };
-    const dueLine = () => { const x = $('#due', d); if (x) x.textContent = okDays() ? 'ครบกำหนดชำระ ' + thDate(addDays(today(), okDays())) : ''; };
     how();
     d.addEventListener('click', e => {
-      const k = e.target.closest('[data-days]'); if (k) { days = f.days.value = k.dataset.days; dueLine(); }
       const p = e.target.closest('[data-p]'), g = e.target.closest('[data-got]'), l = e.target.closest('[data-l]');
       if (l) { later = !!l.dataset.l; d.querySelectorAll('[data-l]').forEach(x => x.setAttribute('aria-pressed', x === l)); $('#ldate', d).hidden = !later; }
-      if (p && !p.disabled) { pay = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); how(); dueLine(); if (pay === CREDIT && !days) f.days.focus(); }
+      if (p && !p.disabled) { pay = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); how(); }
       if (g) { f.got.value = g.dataset.got; change(); }
     });
-    f.oninput = e => { if (e.target.name === 'days') { days = e.target.value; dueLine(); } if (e.target.name === 'disc') { how(); dueLine(); } if (e.target.name === 'got') change(); };
+    f.oninput = e => { if (e.target.name === 'disc') how(); if (e.target.name === 'got') change(); };
     f.onsubmit = e => {
       e.preventDefault(); const er = $('.err', d), D = disc();
       if (D < 0 || D > sub) return void (er.textContent = 'ส่วนลดต้องไม่เกินยอดขาย');
       if (pay === CASH && f.got.value && parseFloat(f.got.value.replace(/,/g, '')) < net()) return void (er.textContent = 'เงินที่รับมาน้อยกว่ายอดสุทธิ');
-      if (pay === CREDIT && !okDays()) return void (er.textContent = 'กรุณาใส่จำนวนวันเครดิต 1 ถึง 120 วัน');
+      if (pay === CREDIT && !days) return void (er.textContent = 'ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อน');
       if (later && !(f.deliver.value >= today())) return void (er.textContent = 'กรุณาเลือกวันที่ลูกค้ารับของ');
-      if (saveSale(pay, D, f.note.value.trim(), okDays(), later ? f.deliver.value : '')) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
+      if (saveSale(pay, D, f.note.value.trim(), days, later ? f.deliver.value : '')) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
     };
   });
 }
@@ -302,7 +299,6 @@ function saveSale(pay, discount, note, days, deliver) {
   const p = { bill, at, pay, discount, note, lines: S.cart.map(l => ({ code: l.code, unit: l.unit, qty: l.qty, price: l.price, free: l.free || 0 })) };
   if (deliver) p.deliver = deliver;
   if (c.local) p.newCust = { id: c.id, name: c.name, contact: c.contact, phone: c.phone, email: c.email, address: c.address, province: c.province, region: c.region }; else p.custId = c.id;
-  if (pay === CREDIT) p.creditDays = days;
   const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!(c.local || c.isNew), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : '', paid: pay === CREDIT ? 0 : net, owed: pay === CREDIT ? net : 0, status: OK, note, deliver: deliver || date, toSend: !!deliver, waiting: true,
     lines: S.cart.map(l => ({ name: l.name, unit: l.unitName, qty: l.qty, price: l.price, total: r2(l.qty * l.price), free: l.free || 0, pieces: deliver ? 0 : (l.qty + (l.free || 0)) * l.per })) };
   S.out.push({ type: 'sale', p, view });
