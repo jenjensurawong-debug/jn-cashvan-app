@@ -170,7 +170,7 @@ function custList() {
   let L = customers();
   if (q) L = L.filter(c => (c.name + ' ' + (c.contact || '') + ' ' + (c.province || '')).toLowerCase().includes(q) || (qd.length > 2 && String(c.phone).replace(/\D/g, '').includes(qd)));
   L.sort((a, b) => a.name.localeCompare(b.name, 'th'));
-  if (!L.length) return `<li class="empty">${q ? 'ไม่พบลูกค้าที่ค้นหา' : 'ยังไม่มีรายชื่อลูกค้า'}<br><br><button class="btn" data-act="newcust">${icon('plus')}เพิ่มลูกค้าใหม่</button></li>`;
+  if (!L.length) return `<li class="empty">${q ? 'ไม่พบลูกค้าที่ค้นหา' : !me().admin && !(S.boot.regions || []).length ? 'บัญชีนี้ยังไม่ได้กำหนดภาค กรุณาแจ้งผู้ดูแล' : 'ยังไม่มีรายชื่อลูกค้าในภาคของคุณ'}<br><br><button class="btn" data-act="newcust">${icon('plus')}เพิ่มลูกค้าใหม่</button></li>`;
   return L.slice(0, 80).map(c => { const d = c.last ? diffDays(today(), c.last) : null;
     return `<li><button data-act="cust" data-v="${esc(c.id)}"><span class="grow"><b>${esc(c.name)}</b><br><span class="mute small">${esc([c.province, c.phone].filter(Boolean).join(', '))}</span></span>${c.creditDays ? `<span class="chip">เครดิต ${c.creditDays} วัน</span>` : ''}<span class="chip ${d === null ? '' : d > 30 ? 'y' : 'g'}">${ago(c.last)}</span></button></li>`; }).join('')
     + (L.length > 80 ? `<li class="empty">แสดง 80 จาก ${L.length} ราย พิมพ์ชื่อเพื่อค้นหา</li>` : '');
@@ -211,7 +211,7 @@ async function run(form, fn) {
 function newCustDialog() {
   dialog(`<form>${head('ลูกค้าใหม่')}<label class="f" style="margin:0">ชื่อร้านหรือชื่อลูกค้า<input name="name" required maxlength="120" value="${esc(/\d{4}/.test(S.find) ? '' : S.find)}"></label>
     <div class="two"><label class="f">เบอร์โทร<input name="phone" type="tel" required maxlength="40" value="${esc(/^[\d\s-]{4,}$/.test(S.find) ? S.find : '')}"></label><label class="f">ชื่อผู้ติดต่อ (ไม่บังคับ)<input name="contact" maxlength="80"></label>
-    <label class="f">จังหวัด<input name="province" maxlength="60" list="provs"><datalist id="provs">${[...new Set(customers().map(c => c.province).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th')).map(v => `<option value="${esc(v)}">`).join('')}</datalist></label><label class="f">ภาค<select name="region"><option value="">เลือกภาค</option>${(S.boot.regions || []).map(r => `<option>${esc(r)}</option>`).join('')}</select></label><label class="f">อีเมล (ไม่บังคับ)<input name="email" type="email" maxlength="120"></label></div>
+    <label class="f">จังหวัด<input name="province" maxlength="60" list="provs"><datalist id="provs">${[...new Set(customers().map(c => c.province).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th')).map(v => `<option value="${esc(v)}">`).join('')}</datalist></label><label class="f">ภาค<select name="region">${me().admin ? '<option value="">เลือกภาค</option>' : ''}${(S.boot.regions || []).map(r => `<option>${esc(r)}</option>`).join('')}</select></label><label class="f">อีเมล (ไม่บังคับ)<input name="email" type="email" maxlength="120"></label></div>
     <label class="f">ที่อยู่<textarea name="address" rows="2" maxlength="300"></textarea></label><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:18px">ใช้ลูกค้ารายนี้</button></form>`, d => {
     // the same province was used before: suggest its region
     $('[name=province]', d).onchange = e => { const k = customers().find(c => c.region && c.province === e.target.value.trim()), r = $('[name=region]', d); if (k && !r.value) r.value = k.region; };
