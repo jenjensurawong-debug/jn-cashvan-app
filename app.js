@@ -124,7 +124,7 @@ const customers = () => {
 };
 const stockOf = name => (S.boot.stock[name] || 0) - waiting().reduce((a, o) => a + o.view.lines.reduce((x, l) => x + (l.name === name ? l.pieces : 0), 0), 0);
 const inCart = name => S.cart.reduce((a, l) => a + (l.name === name ? (l.qty + (l.free || 0)) * l.per : 0), 0);
-const qtyText = (n, p) => { if (p.per <= 1) return money(n) + ' ' + p.piece; const s = n < 0 ? '-' : '', a = Math.abs(n), c = Math.floor(a / p.per), r = a % p.per; return s + (c ? money(c) + ' ลัง' + (r ? ' ' + r + ' ' + p.piece : '') : r + ' ' + p.piece); };
+const qtyText = (n, p) => { if (p.per <= 1) return money(n) + ' ' + p.piece; const s = n < 0 ? '-' : '', a = Math.abs(n), c = Math.floor(a / p.per), r = a % p.per; return s + (c ? money(c) + ' กล่อง' + (r ? ' ' + r + ' ' + p.piece : '') : r + ' ' + p.piece); };
 const ago = k => { if (!k) return 'ยังไม่เคยซื้อ'; const d = diffDays(today(), k); return d <= 0 ? 'ซื้อล่าสุดวันนี้' : d === 1 ? 'ซื้อล่าสุดเมื่อวาน' : 'ซื้อล่าสุด ' + money(d) + ' วันก่อน'; };
 const dueText = k => { const d = diffDays(k, today()); return d < 0 ? 'เกินกำหนด ' + -d + ' วัน' : d === 0 ? 'ครบกำหนดวันนี้' : 'อีก ' + d + ' วัน'; };
 const soon = () => credits().filter(b => diffDays(b.due, today()) <= 3);
@@ -176,14 +176,17 @@ function custList() {
     return `<li><button data-act="cust" data-v="${esc(c.id)}"><span class="grow"><b>${esc(c.name)}</b> ${c.isNew || c.local ? '<span class="chip g">ลูกค้าใหม่</span>' : ''}<br><span class="mute small">${esc([c.province, c.phone].filter(Boolean).join(', '))}</span></span>${c.creditDays ? `<span class="chip">เครดิต ${c.creditDays} วัน</span>` : ''}<span class="chip ${d === null ? '' : d > 30 ? 'y' : 'g'}">${ago(c.last)}</span></button></li>`; }).join('')
     + (L.length > 80 ? `<li class="empty">แสดง 80 จาก ${L.length} ราย พิมพ์ชื่อเพื่อค้นหา</li>` : '');
 }
-const sellable = () => S.boot.products.filter(p => p.casePrice > 0 || p.piecePrice > 0);
+// products that have a picture in img/p; the others show their name on the tile
+const PICS = { S01: 'img/p/S01.webp', S08: 'img/p/S08.webp', S12: 'img/p/S12.webp' };
+const pic = p => PICS[p.code] ? `<img src="${PICS[p.code]}" alt="" width="480" height="480">` : `<span class="nopic" aria-hidden="true">${esc(p.name.split(' ตรา ')[0])}</span>`;
+/** How a product can be sold: by the box when the box size or a box price is known, by the piece when it has a piece price or no box size. */
+const units = p => { const box = p.per > 1 || p.casePrice > 0; return [box && { u: 'case', t: 'กล่อง', price: p.casePrice, min: p.minCase || 0, per: p.per }, (p.piecePrice > 0 || !box) && { u: 'piece', t: p.piece, price: p.piecePrice, min: 0, per: 1 }].filter(Boolean); };
 function goodsView() {
-  const P = sellable(), n = S.cart.length;
-  return `<div class="row wrap"><h1 class="grow">เลือกสินค้า</h1><span class="chip ${S.cust.last ? 'g' : ''}">${ago(S.cust.last)}</span></div>
-    <div class="goods">${P.map(p => { const left = stockOf(p.name) - inCart(p.name);
-      return `<article class="good ${inCart(p.name) ? 'on' : ''}"><div><h2>${esc(p.name)}</h2><span class="small ${left < 0 ? '' : 'mute'}" ${left < 0 ? 'style="color:var(--deep)"' : ''}>${left < 0 ? 'เกินสต๊อก ' + qtyText(-left, p) : 'เหลือบนรถ ' + qtyText(left, p)}</span></div>
-      <div class="btns">${p.casePrice > 0 ? `<button class="add num" data-act="add" data-v="${esc(p.code)}" data-u="case"><small>เพิ่ม 1 ลัง</small>${money(p.casePrice)}</button>` : ''}${p.piecePrice > 0 ? `<button class="add num" data-act="add" data-v="${esc(p.code)}" data-u="piece"><small>เพิ่ม 1 ${esc(p.piece)}</small>${money(p.piecePrice)}</button>` : ''}</div></article>`; }).join('')
-      || '<p class="empty">ยังไม่มีสินค้าที่ตั้งราคาไว้ ให้ผู้ดูแลใส่ราคาในแท็บ สินค้า</p>'}</div>
+  const P = S.boot.products, n = S.cart.length;
+  return `<div class="row wrap"><h1 class="grow">แตะรูปสินค้าที่ขาย</h1><span class="chip ${S.cust.last ? 'g' : ''}">${ago(S.cust.last)}</span></div>
+    <div class="goods">${P.map(p => { const left = stockOf(p.name) - inCart(p.name), L = S.cart.filter(l => l.code === p.code);
+      return `<button class="good ${L.length ? 'on' : ''}" data-act="add" data-v="${esc(p.code)}"><span class="pic">${pic(p)}${L.length ? `<span class="inbill num">${L.map(l => money(l.qty) + ' ' + esc(l.unitName)).join(' + ')}</span>` : ''}</span><b>${esc(p.name)}</b><span class="small ${left < 0 ? 'over' : 'mute'}">${left < 0 ? 'เกินสต๊อก ' + qtyText(-left, p) : 'เหลือบนรถ ' + qtyText(left, p)}</span></button>`; }).join('')
+      || '<p class="empty">ยังไม่มีสินค้าที่เปิดขาย ให้ผู้ดูแลเปิดในแท็บ สินค้า</p>'}</div>
     ${n ? `<button class="btn big billbar" data-act="openbill"><span>ดูบิล ${n} รายการ</span><span class="num">${money(total())} บาท</span></button>` : ''}`;
 }
 const total = () => r2(S.cart.reduce((a, l) => a + l.qty * l.price, 0));
@@ -228,24 +231,37 @@ function newCustDialog() {
   });
 }
 
-function dealDialog(i) {
-  const l = S.cart[i];
-  dialog(`<form>${head(esc(l.name))}<div class="two"><label class="f" style="margin:0">ราคาต่อ${esc(l.unitName)} (บาท)<input name="price" class="in money num" inputmode="decimal" value="${l.price}" required></label><label class="f" style="margin:0">แถม (${esc(l.unitName)})<input name="free" class="in money num" inputmode="numeric" value="${l.free || ''}" placeholder="0"></label></div>
-    <p class="mute small" style="margin-top:8px">ราคาปกติ ${money(l.list)} บาท${l.min ? ' ราคาต่ำสุด ' + money(l.min) + ' บาท' : ''}</p><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:14px">ใช้ราคานี้</button></form>`, d => {
-    $('form', d).onsubmit = e => {
-      e.preventDefault(); const f = e.target, pr = r2(parseFloat(f.price.value.replace(/,/g, ''))), fr = f.free.value.trim() === '' ? 0 : Number(f.free.value), er = $('.err', d);
+/** Quantity, price and free goods of one product. Opens from a picture, or from a line on the bill to change it. */
+function itemDialog(code, unit) {
+  const p = S.boot.products.find(x => x.code === code), U = units(p), has = u => S.cart.find(l => l.code === code && l.unit === u);
+  let u = U.find(x => x.u === unit) || U.find(x => has(x.u)) || U[0];
+  dialog(`<form class="item">${head(esc(p.name))}<div class="itemtop"><span class="pic">${pic(p)}</span><div class="grow">
+    ${U.length > 1 ? `<div class="seg" role="group" aria-label="หน่วยขาย">${U.map(x => `<button type="button" data-u="${x.u}">${esc(x.t)}</button>`).join('')}</div>` : ''}
+    <label class="f" style="margin-top:0">จำนวน (<span class="un"></span>)<span class="qty"><button type="button" data-q="-1" aria-label="ลด">−</button><input name="qty" class="in money num" inputmode="numeric" required><button type="button" data-q="1" aria-label="เพิ่ม">+</button></span></label><p class="mute small" id="per"></p></div></div>
+    <div class="two"><label class="f">ราคาต่อ<span class="un"></span> (บาท)<input name="price" class="in money num" inputmode="decimal" required></label><label class="f">แถม (<span class="un"></span>)<input name="free" class="in money num" inputmode="numeric" placeholder="0"></label></div>
+    <p class="mute small" id="list"></p><div class="sum"><span>รวม</span><span class="num" id="lt"></span></div><p class="err" role="alert"></p><button class="btn big full" type="submit" id="put"></button></form>`, d => {
+    const f = $('form', d), num = x => parseFloat(x.value.replace(/,/g, '')), er = $('.err', d);
+    const sum = () => { const q = num(f.qty) || 0; $('#lt', d).textContent = money(r2(q * (num(f.price) || 0))) + ' บาท'; $('#per', d).textContent = u.per > 1 ? `1 กล่อง = ${u.per} ${p.piece}${q > 0 ? ' รวม ' + money(q * u.per) + ' ' + p.piece : ''}` : ''; };
+    const show = () => { const l = has(u.u); d.querySelectorAll('.un').forEach(x => { x.textContent = u.t; }); d.querySelectorAll('[data-u]').forEach(b => b.setAttribute('aria-pressed', b.dataset.u === u.u));
+      f.qty.value = l ? l.qty : 1; f.price.value = l ? l.price : u.price || ''; f.free.value = l && l.free ? l.free : ''; er.textContent = ''; $('#put', d).textContent = l ? 'แก้ไขในบิล' : 'ใส่ในบิล';
+      $('#list', d).textContent = [u.price ? 'ราคาปกติ ' + money(u.price) + ' บาท' : '', u.min ? 'ราคาต่ำสุด ' + money(u.min) + ' บาท' : ''].filter(Boolean).join(' '); sum(); };
+    show(); f.qty.select(); f.oninput = sum; f.qty.onfocus = f.price.onfocus = e => e.target.select();
+    d.addEventListener('click', e => { const q = e.target.closest('[data-q]'), b = e.target.closest('[data-u]'); if (q) { f.qty.value = Math.max(1, (num(f.qty) || 0) + +q.dataset.q); sum(); } if (b) { u = U.find(x => x.u === b.dataset.u); show(); } });
+    f.onsubmit = e => {
+      e.preventDefault(); const q = Number(f.qty.value.replace(/,/g, '')), pr = r2(num(f.price)), fr = f.free.value.trim() === '' ? 0 : Number(f.free.value);
+      if (!Number.isInteger(q) || q < 1 || q > 100000) return void (er.textContent = 'กรุณาใส่จำนวนเป็นเลขเต็ม');
       if (!(pr > 0)) return void (er.textContent = 'กรุณาใส่ราคา');
-      if (l.min && pr < l.min) return void (er.textContent = 'ต่ำกว่าราคาต่ำสุด ' + money(l.min) + ' บาท กรุณาขออนุมัติจากออฟฟิศ');
-      if (!Number.isInteger(fr) || fr < 0 || fr > l.qty) return void (er.textContent = 'จำนวนแถมต้องไม่เกินจำนวนที่ซื้อ');
-      l.price = pr; l.free = fr; d.close(); render();
+      if (u.min && pr < u.min) return void (er.textContent = 'ต่ำกว่าราคาต่ำสุด ' + money(u.min) + ' บาท กรุณาขออนุมัติจากออฟฟิศ');
+      if (!Number.isInteger(fr) || fr < 0 || fr > q) return void (er.textContent = 'จำนวนแถมต้องไม่เกินจำนวนที่ซื้อ');
+      let l = has(u.u); if (!l) S.cart.push(l = { code, name: p.name, unit: u.u, unitName: u.t, per: u.per });
+      l.qty = q; l.price = pr; l.free = fr; d.close(); render();
     };
   });
 }
 
 function checkoutDialog() {
-  const sub = total(), c = S.cust, days = c.creditDays || 0; let pay = CASH, later = false;
-  dialog(`<form>${head('รับชำระเงิน')}<div class="seg" role="group" aria-label="วิธีชำระ">${[CASH, TRANSFER, CREDIT].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}" ${p === CREDIT && !days ? 'disabled' : ''}>${p}</button>`).join('')}</div>
-    ${days ? '' : '<p class="mute small" style="margin-top:8px">ร้านนี้ยังไม่ได้รับอนุมัติเครดิต ให้ออฟฟิศกำหนดจำนวนวันเครดิตก่อน</p>'}
+  const sub = total(), c = S.cust, known = c.creditDays || ''; let pay = CASH, later = false, days = known;
+  dialog(`<form>${head('รับชำระเงิน')}<div class="seg" role="group" aria-label="วิธีชำระ">${[CASH, TRANSFER, CREDIT].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}">${p}</button>`).join('')}</div>
     <div class="seg" role="group" aria-label="การส่งของ" style="margin-top:14px"><button type="button" data-l="" aria-pressed="true">รับของจากรถตอนนี้</button><button type="button" data-l="1" aria-pressed="false">ส่งจากโรงงานวันหลัง</button></div>
     <div id="ldate" hidden><label class="f">วันที่ลูกค้ารับของ<input name="deliver" type="date" min="${today()}" max="${addDays(today(), 180)}"></label><p class="mute small" style="margin-top:4px">บิลนี้จะไม่ตัดสต๊อกบนรถ</p></div>
     <div class="two"><label class="f">ส่วนลด (บาท)<input name="disc" class="num" inputmode="decimal" placeholder="0"></label><label class="f">หมายเหตุ (ไม่บังคับ)<input name="note" maxlength="200"></label></div>
@@ -256,22 +272,26 @@ function checkoutDialog() {
       $('#net2', d).textContent = money(net());
       if (pay === CASH) { const n = net(), opts = [...new Set([n, Math.ceil(n / 100) * 100, Math.ceil(n / 500) * 500, Math.ceil(n / 1000) * 1000])].slice(0, 4);
         $('#how', d).innerHTML = `<label class="f">รับเงินมา (บาท)<input name="got" class="in money num" inputmode="decimal"></label><div class="quick">${opts.map(o => `<button type="button" class="num" data-got="${o}">${o === n ? 'พอดี' : money(o)}</button>`).join('')}</div><p id="chg" style="margin-top:8px;font-weight:650;font-size:20px;min-height:1.5em"></p>`;
-      } else $('#how', d).innerHTML = pay === CREDIT ? `<div class="note" style="margin:8px 0 0">เครดิต ${days} วัน ครบกำหนดชำระ <b>${thDate(addDays(today(), days))}</b></div>` : '<div class="note" style="margin:8px 0 0">ตรวจว่าเงินโอนเข้าบัญชีบริษัทแล้วก่อนส่งของ</div>';
+      } else $('#how', d).innerHTML = pay === CREDIT ? `<label class="f">เครดิตกี่วัน<input name="days" class="in money num" inputmode="numeric" value="${days}" placeholder="เช่น 30"></label><div class="quick">${[7, 15, 30, 45, 60].map(n => `<button type="button" class="num" data-days="${n}">${n} วัน</button>`).join('')}</div><p id="due" style="margin-top:8px;font-weight:600;min-height:1.5em"></p>` : '<div class="note" style="margin:8px 0 0">ตรวจว่าเงินโอนเข้าบัญชีบริษัทแล้วก่อนส่งของ</div>';
     };
+    const okDays = () => { const n = Number(String(days).trim()); return Number.isInteger(n) && n >= 1 && n <= 120 ? n : 0; };
+    const dueLine = () => { const x = $('#due', d); if (x) x.textContent = okDays() ? 'ครบกำหนดชำระ ' + thDate(addDays(today(), okDays())) : ''; };
     how();
     d.addEventListener('click', e => {
+      const k = e.target.closest('[data-days]'); if (k) { days = f.days.value = k.dataset.days; dueLine(); }
       const p = e.target.closest('[data-p]'), g = e.target.closest('[data-got]'), l = e.target.closest('[data-l]');
       if (l) { later = !!l.dataset.l; d.querySelectorAll('[data-l]').forEach(x => x.setAttribute('aria-pressed', x === l)); $('#ldate', d).hidden = !later; }
-      if (p && !p.disabled) { pay = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); how(); }
+      if (p && !p.disabled) { pay = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); how(); dueLine(); if (pay === CREDIT && !days) f.days.focus(); }
       if (g) { f.got.value = g.dataset.got; change(); }
     });
-    f.oninput = e => { if (e.target.name === 'disc') how(); if (e.target.name === 'got') change(); };
+    f.oninput = e => { if (e.target.name === 'days') { days = e.target.value; dueLine(); } if (e.target.name === 'disc') { how(); dueLine(); } if (e.target.name === 'got') change(); };
     f.onsubmit = e => {
       e.preventDefault(); const er = $('.err', d), D = disc();
       if (D < 0 || D > sub) return void (er.textContent = 'ส่วนลดต้องไม่เกินยอดขาย');
       if (pay === CASH && f.got.value && parseFloat(f.got.value.replace(/,/g, '')) < net()) return void (er.textContent = 'เงินที่รับมาน้อยกว่ายอดสุทธิ');
+      if (pay === CREDIT && !okDays()) return void (er.textContent = 'กรุณาใส่จำนวนวันเครดิต 1 ถึง 120 วัน');
       if (later && !(f.deliver.value >= today())) return void (er.textContent = 'กรุณาเลือกวันที่ลูกค้ารับของ');
-      if (saveSale(pay, D, f.note.value.trim(), days, later ? f.deliver.value : '')) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
+      if (saveSale(pay, D, f.note.value.trim(), okDays(), later ? f.deliver.value : '')) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
     };
   });
 }
@@ -403,7 +423,7 @@ function payDialog(b) {
 VIEW.stock = () => {
   if (!me().van) return '<div class="note">บัญชีนี้ยังไม่ได้ผูกกับรถ</div>';
   const P = S.boot.products;
-  if (S.count) return `<form class="narrow" id="cform"><h1>นับสต๊อกบนรถ</h1><p class="mute">ใส่จำนวนที่นับได้จริง สินค้าที่ไม่ได้นับให้เว้นว่าง ถ้าไม่มีของเลยให้ใส่ 0</p><table><tr><th>สินค้า</th><th>ลัง</th><th>เศษ</th></tr>${P.map(p => `<tr><td>${esc(p.name)}</td><td style="width:120px">${p.per > 1 ? `<input class="in num" style="margin:0" inputmode="numeric" data-c="${esc(p.code)}" data-k="${p.per}" value="${esc(S.count[p.code + ':c'] || '')}" aria-label="${esc(p.name)} ลัง">` : ''}</td><td style="width:150px"><div class="row" style="gap:6px"><input class="in num" style="margin:0" inputmode="numeric" data-c="${esc(p.code)}" data-k="1" value="${esc(S.count[p.code + ':p'] || '')}" aria-label="${esc(p.name)} ${esc(p.piece)}"><span class="small">${esc(p.piece)}</span></div></td></tr>`).join('')}</table><p class="err" role="alert"></p><div class="row" style="margin-top:18px"><button type="button" class="btn quiet" data-act="nocount">ยกเลิก</button><button class="btn grow" type="submit">บันทึกยอดนับ</button></div></form>`;
+  if (S.count) return `<form class="narrow" id="cform"><h1>นับสต๊อกบนรถ</h1><p class="mute">ใส่จำนวนที่นับได้จริง สินค้าที่ไม่ได้นับให้เว้นว่าง ถ้าไม่มีของเลยให้ใส่ 0</p><table><tr><th>สินค้า</th><th>กล่อง</th><th>เศษ</th></tr>${P.map(p => `<tr><td>${esc(p.name)}</td><td style="width:120px">${p.per > 1 ? `<input class="in num" style="margin:0" inputmode="numeric" data-c="${esc(p.code)}" data-k="${p.per}" value="${esc(S.count[p.code + ':c'] || '')}" aria-label="${esc(p.name)} กล่อง">` : ''}</td><td style="width:150px"><div class="row" style="gap:6px"><input class="in num" style="margin:0" inputmode="numeric" data-c="${esc(p.code)}" data-k="1" value="${esc(S.count[p.code + ':p'] || '')}" aria-label="${esc(p.name)} ${esc(p.piece)}"><span class="small">${esc(p.piece)}</span></div></td></tr>`).join('')}</table><p class="err" role="alert"></p><div class="row" style="margin-top:18px"><button type="button" class="btn quiet" data-act="nocount">ยกเลิก</button><button class="btn grow" type="submit">บันทึกยอดนับ</button></div></form>`;
   const shown = P.filter(p => stockOf(p.name) || p.casePrice > 0 || p.piecePrice > 0);
   return `<div class="narrow"><div class="row wrap"><h1 class="grow">สต๊อกบนรถ ${esc(me().van)}</h1><button class="btn quiet sm" data-act="restock">${S.busy ? 'กำลังอัปเดต' : 'อัปเดต'}</button></div><p class="mute">ของที่โรงงานบันทึกขึ้นรถจะเข้ามาเองภายใน 10 นาที</p>
     <table class="num"><tr><th>สินค้า</th><th class="right">คงเหลือ</th></tr>${shown.map(p => { const n = stockOf(p.name); return `<tr><td>${esc(p.name)}</td><td class="right" style="font-weight:650${n < 0 ? ';color:var(--deep)' : ''}">${qtyText(n, p)}</td></tr>`; }).join('')}</table>
@@ -457,9 +477,9 @@ async function logout() {
 const ACT = {
   tab: v => { S.tab = v; S.last = null; S.open = false; S.count = null; if (v === 'mine') S.at = today(); if (v === 'day') { S.day = null; } render(); $('.main').scrollTop = 0; },
   cust: v => { S.cust = customers().find(c => c.id === v); S.find = ''; render(); }, nocust: () => { S.cust = null; S.open = false; render(); }, newcust: newCustDialog,
-  add: (v, el) => { const p = S.boot.products.find(x => x.code === v), u = el.dataset.u, l = S.cart.find(x => x.code === v && x.unit === u); if (l) l.qty++; else S.cart.push({ code: v, name: p.name, unit: u, unitName: u === 'case' ? 'ลัง' : p.piece, free: 0, min: u === 'case' ? p.minCase || 0 : 0, list: u === 'case' ? p.casePrice : p.piecePrice, per: u === 'case' ? p.per : 1, price: u === 'case' ? p.casePrice : p.piecePrice, qty: 1 }); render(); },
+  add: v => itemDialog(v),
   inc: v => { S.cart[v].qty++; render(); }, dec: v => { if (--S.cart[v].qty < 1) S.cart.splice(v, 1); if (!S.cart.length) S.open = false; render(); },
-  openbill: () => { S.open = true; render(); }, closebill: () => { S.open = false; render(); }, checkout: checkoutDialog, deal: v => dealDialog(+v),
+  openbill: () => { S.open = true; render(); }, closebill: () => { S.open = false; render(); }, checkout: checkoutDialog, deal: v => itemDialog(S.cart[v].code, S.cart[v].unit),
   sent: async (v, el) => { el.disabled = true; try { const r = await api('delivered', v); mergeBill(r.bill); saveBoot(); $('dialog').close(); toast('บันทึกว่าส่งของแล้ว'); render(); } catch (e) { el.disabled = false; toast(e.message); } }, next: () => { S.last = null; render(); },
   share: v => share(findBill(v)), mail: v => mailDialog(findBill(v)), save: v => saveImage(findBill(v)), bill: v => billDialog(findBill(v)), void: v => voidDialog(findBill(v)),
   kind: v => { S.kind = v; render(); },

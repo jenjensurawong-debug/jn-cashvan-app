@@ -68,13 +68,17 @@ input:focus,select:focus,textarea:focus{border-color:var(--red);outline:2px soli
 .search{position:relative}.search svg{position:absolute;left:14px;top:14px;width:24px;height:24px;color:var(--mute)}.search input{padding-left:48px;min-height:54px;font-size:19px;margin:0}
 
 /* products */
-.goods{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:14px;margin-top:16px}
-.good{border:1.5px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
-.good.on{border-color:var(--red)}
-.good h2{font-size:18px;line-height:1.35}
-.good .btns{display:flex;gap:8px;margin-top:auto}
-.add{flex:1;border-radius:11px;background:var(--tint);color:var(--deep);padding:8px 6px;min-height:62px;font-weight:650;font-size:18px;line-height:1.25}
-.add small{display:block;font-size:14px;font-weight:500}.add:active{background:var(--red);color:#fff}
+.goods{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:14px;margin-top:16px}
+.good{border:1.5px solid var(--line);border-radius:16px;padding:0 0 12px;display:flex;flex-direction:column;text-align:left;overflow:hidden;background:#fff}
+.good>b,.good>.small{padding:0 12px}.good>b{font-weight:600;font-size:18px;line-height:1.35;margin-top:10px}.good>.over{color:var(--deep)}
+.good.on{border-color:var(--red);box-shadow:0 0 0 1.5px var(--red)}.good:active{background:var(--tint)}
+.pic{position:relative;display:block;aspect-ratio:1;width:100%;overflow:hidden}.pic img{display:block;width:100%;height:100%;object-fit:cover}
+.nopic{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:14px;background:var(--tint);color:var(--deep);font-weight:650;font-size:22px;line-height:1.3;text-align:center}
+.inbill{position:absolute;left:10px;bottom:10px;background:var(--red);color:#fff;border-radius:9px;padding:3px 11px;font-weight:650;font-size:17px}
+.itemtop{display:flex;gap:18px;align-items:center}.itemtop .pic{width:150px;flex:none;border-radius:14px;border:1.5px solid var(--line)}.itemtop .nopic{font-size:18px}.itemtop .seg{margin-bottom:12px}
+.qty{display:flex;gap:8px}.qty input{flex:1;min-width:0;text-align:center}.qty button{width:56px;flex:none;border-radius:12px;background:#EEF0F2;font-size:28px;line-height:1}
+.item .sum{margin:12px 0 0}.item .btn{margin-top:14px}
+@media(max-width:560px){.itemtop .pic{width:104px}.goods{grid-template-columns:1fr 1fr}}
 
 /* the bill: a paper slip */
 .billside{background:var(--tint);padding:16px;display:flex;flex-direction:column;min-height:0;gap:12px}
