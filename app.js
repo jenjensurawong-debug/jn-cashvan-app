@@ -33,7 +33,7 @@ const icon = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 let toastT; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3200); };
 
 /* ---------- state ---------- */
-const S = { ses: null, boot: null, out: [], bad: [], tab: 'sell', cust: null, cart: [], find: '', per: 'day', at: today(), range: null, syncing: false, online: navigator.onLine, dayAt: today(), day: null, slips: [], count: null, open: false, busy: false };
+const S = { ses: null, boot: null, out: [], bad: [], tab: 'sell', cust: null, cart: [], find: '', kind: '', per: 'day', at: today(), range: null, syncing: false, online: navigator.onLine, dayAt: today(), day: null, slips: [], count: null, open: false, busy: false };
 const me = () => S.boot && S.boot.user;
 const saveBoot = () => { if (me()) LS.set('boot:' + me().email, S.boot); };
 const saveOut = () => {
@@ -163,16 +163,17 @@ function pickView() {
   return `${due ? `<button class="note r" style="width:100%;text-align:left" data-act="tab" data-v="credit"><b>มีบิลเครดิต ${due} บิลที่ใกล้หรือเกินกำหนดชำระ</b><br>แตะเพื่อดูรายชื่อและเตือนลูกค้า</button>` : ''}
     <div class="row wrap" style="margin-bottom:14px"><h1 class="grow">ขายให้ลูกค้ารายไหน</h1><button class="btn alt" data-act="newcust">${icon('plus')}ลูกค้าใหม่</button></div>
     <div class="search">${icon('find')}<input class="in" id="find" type="search" placeholder="พิมพ์ชื่อร้านหรือเบอร์โทร" aria-label="ค้นหาลูกค้า" autocomplete="off" value="${esc(S.find)}"></div>
+    <div class="seg kinds" role="group" aria-label="ประเภทลูกค้า">${[['', 'ทั้งหมด', customers().length], ['new', 'ลูกค้าใหม่', customers().filter(c => c.isNew || c.local).length], ['old', 'ลูกค้าเก่า', customers().filter(c => !c.isNew && !c.local).length]].map(([k, t, n]) => `<button data-act="kind" data-v="${k}" aria-pressed="${S.kind === k}">${t} <span class="num">${money(n)}</span></button>`).join('')}</div>
     <ul class="list" id="custs">${custList()}</ul>`;
 }
 function custList() {
   const q = S.find.trim().toLowerCase(), qd = q.replace(/\D/g, '');
-  let L = customers();
+  let L = customers().filter(c => !S.kind || (S.kind === 'new') === !!(c.isNew || c.local));
   if (q) L = L.filter(c => (c.name + ' ' + (c.contact || '') + ' ' + (c.province || '')).toLowerCase().includes(q) || (qd.length > 2 && String(c.phone).replace(/\D/g, '').includes(qd)));
   L.sort((a, b) => a.name.localeCompare(b.name, 'th'));
   if (!L.length) return `<li class="empty">${q ? 'ไม่พบลูกค้าที่ค้นหา' : !me().admin && !(S.boot.regions || []).length ? 'บัญชีนี้ยังไม่ได้กำหนดภาค กรุณาแจ้งผู้ดูแล' : 'ยังไม่มีรายชื่อลูกค้าในภาคของคุณ'}<br><br><button class="btn" data-act="newcust">${icon('plus')}เพิ่มลูกค้าใหม่</button></li>`;
   return L.slice(0, 80).map(c => { const d = c.last ? diffDays(today(), c.last) : null;
-    return `<li><button data-act="cust" data-v="${esc(c.id)}"><span class="grow"><b>${esc(c.name)}</b><br><span class="mute small">${esc([c.province, c.phone].filter(Boolean).join(', '))}</span></span>${c.creditDays ? `<span class="chip">เครดิต ${c.creditDays} วัน</span>` : ''}<span class="chip ${d === null ? '' : d > 30 ? 'y' : 'g'}">${ago(c.last)}</span></button></li>`; }).join('')
+    return `<li><button data-act="cust" data-v="${esc(c.id)}"><span class="grow"><b>${esc(c.name)}</b> ${c.isNew || c.local ? '<span class="chip g">ลูกค้าใหม่</span>' : ''}<br><span class="mute small">${esc([c.province, c.phone].filter(Boolean).join(', '))}</span></span>${c.creditDays ? `<span class="chip">เครดิต ${c.creditDays} วัน</span>` : ''}<span class="chip ${d === null ? '' : d > 30 ? 'y' : 'g'}">${ago(c.last)}</span></button></li>`; }).join('')
     + (L.length > 80 ? `<li class="empty">แสดง 80 จาก ${L.length} ราย พิมพ์ชื่อเพื่อค้นหา</li>` : '');
 }
 const sellable = () => S.boot.products.filter(p => p.casePrice > 0 || p.piecePrice > 0);
@@ -188,7 +189,7 @@ function goodsView() {
 const total = () => r2(S.cart.reduce((a, l) => a + l.qty * l.price, 0));
 function billView() {
   const c = S.cust;
-  return `<button class="btn quiet sm onlynarrow" data-act="closebill" style="background:#fff">กลับไปเลือกสินค้า</button><div class="slip"><div class="who">${c ? `<div class="row"><div class="grow"><b style="font-weight:650;font-size:19px">${esc(c.name)}</b><br><span class="mute small">${esc(c.phone)}</span></div><button class="btn quiet sm" data-act="nocust">เปลี่ยน</button></div>` : '<b>บิลใหม่</b><br><span class="mute">เลือกลูกค้าก่อนเริ่มขาย</span>'}</div>
+  return `<button class="btn quiet sm onlynarrow" data-act="closebill" style="background:#fff">กลับไปเลือกสินค้า</button><div class="slip"><div class="who">${c ? `<div class="row"><div class="grow"><b style="font-weight:650;font-size:19px">${esc(c.name)}</b><br><span class="mute small">${esc(c.phone)}</span> <span class="chip ${c.isNew || c.local ? 'g' : ''}">${c.isNew || c.local ? 'ลูกค้าใหม่' : 'ลูกค้าเก่า'}</span></div><button class="btn quiet sm" data-act="nocust">เปลี่ยน</button></div>` : '<b>บิลใหม่</b><br><span class="mute">เลือกลูกค้าก่อนเริ่มขาย</span>'}</div>
     <ul class="lines" data-keep="lines">${S.cart.map((l, i) => `<li><div class="row"><span class="grow" style="font-weight:550">${esc(l.name)}</span><b class="num">${money(l.qty * l.price)}</b></div><div class="step"><button data-act="dec" data-v="${i}" aria-label="ลด ${esc(l.name)}">−</button><input class="num" inputmode="numeric" data-qty="${i}" value="${l.qty}" aria-label="จำนวน ${esc(l.name)}"><button data-act="inc" data-v="${i}" aria-label="เพิ่ม ${esc(l.name)}">+</button><button class="deal num" data-act="deal" data-v="${i}"><span>${esc(l.unitName)}ละ ${money(l.price)}</span>${l.free ? `<span class="chip g">แถม ${money(l.free)}</span>` : '<small>แก้ราคา/แถม</small>'}</button></div></li>`).join('')}</ul>
     <div class="sum"><span>รวม</span><span class="num">${money(total())}</span></div></div>
     <button class="btn big full" data-act="checkout" ${S.cart.length && c ? '' : 'disabled'}>รับชำระเงิน</button>`;
@@ -282,7 +283,7 @@ function saveSale(pay, discount, note, days, deliver) {
   if (deliver) p.deliver = deliver;
   if (c.local) p.newCust = { id: c.id, name: c.name, contact: c.contact, phone: c.phone, email: c.email, address: c.address, province: c.province, region: c.region }; else p.custId = c.id;
   if (pay === CREDIT) p.creditDays = days;
-  const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!c.local && !customers().some(x => x.id === c.id), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : '', paid: pay === CREDIT ? 0 : net, owed: pay === CREDIT ? net : 0, status: OK, note, deliver: deliver || date, toSend: !!deliver, waiting: true,
+  const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!(c.local || c.isNew), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : '', paid: pay === CREDIT ? 0 : net, owed: pay === CREDIT ? net : 0, status: OK, note, deliver: deliver || date, toSend: !!deliver, waiting: true,
     lines: S.cart.map(l => ({ name: l.name, unit: l.unitName, qty: l.qty, price: l.price, total: r2(l.qty * l.price), free: l.free || 0, pieces: deliver ? 0 : (l.qty + (l.free || 0)) * l.per })) };
   S.out.push({ type: 'sale', p, view });
   if (!saveOut() && !DEMO) { S.out.pop(); saveOut(); return false; }
@@ -370,7 +371,13 @@ VIEW.mine = () => {
   const wait = bills().filter(b => b.toSend && b.status === OK).sort((a, b) => a.deliver < b.deliver ? -1 : 1), goal = me().target;
   const send = wait.length ? `<div class="note"><b>รอส่งของ ${wait.length} บิล</b>${wait.map(b => `<button class="waitrow" data-act="bill" data-v="${b.bill}"><span class="grow">${esc(b.cust)}</span><span>${b.deliver < today() ? 'เลยกำหนด ' : ''}${thDate(b.deliver, 1)}</span></button>`).join('')}</div>` : '';
   const target = S.per === 'month' && goal ? `<div class="goal"><div class="row"><span class="grow">เป้าเดือนนี้ ${money(goal)} บาท</span><b class="num">${Math.floor(sum() / goal * 100)}%</b></div><div><i style="width:${Math.min(100, sum() / goal * 100)}%"></i></div></div>` : '';
-  return send + salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${target}${bars}
+  const part = (t, k) => { const X = G.filter(b => !!b.isNew === k); return `<div>${t}<b>${money(X.reduce((a, b) => a + b.net, 0))}</b><span class="mute small">${X.length} บิล</span></div>`; };
+  const split = `<div class="figs two2 num">${part('ลูกค้าใหม่', true)}${part('ลูกค้าเก่า', false)}</div>`;
+  const R = S.boot.commission || {}, net = k => G.reduce((a, b) => a + (!!b.isNew === k ? b.net : 0), 0), has = v => typeof v === 'number';
+  const comm = has(R.isNew) && has(R.old)
+    ? `<div class="goal"><div class="row"><span class="grow">ค่าคอมของฉัน<br><span class="mute small">ใหม่ ${R.isNew}% + เก่า ${R.old}% จากยอดหลังหักส่วนลด</span></span><b class="num" id="comm">${money(Math.round(net(true) * R.isNew + net(false) * R.old) / 100)} บาท</b></div></div>`
+    : `<div class="goal"><div class="row"><span class="grow">ค่าคอมของฉัน</span><span class="mute" id="comm">ยังไม่ได้กำหนดอัตรา</span></div></div>`;
+  return send + salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${split}${comm}${target}${bars}
     ${B.length ? `<ul class="list">${B.sort((a, b) => a.date + a.time < b.date + b.time ? 1 : -1).map(b => `<li><button data-act="bill" data-v="${b.bill}"><span class="grow"><b>${esc(b.cust)}</b> ${b.isNew ? '<span class="chip g">ลูกค้าใหม่</span>' : ''}<br><span class="mute small">${S.per === 'day' ? '' : thDate(b.date, 1) + ' '}${b.time} น. ${esc(b.lines.map(l => l.name + ' ' + money(l.qty) + ' ' + l.unit + (l.free ? ' แถม ' + money(l.free) : '')).join(', '))}</span></span>${b.toSend && b.status === OK ? '<span class="chip y">รอส่งของ</span>' : ''}${b.waiting && waiting().some(o => o.view.bill === b.bill) ? '<span class="chip y">รอส่ง</span>' : ''}<span class="chip ${b.status !== OK ? '' : b.pay === CREDIT ? 'r' : ''}">${b.status === OK ? b.pay : 'ยกเลิก'}</span><b class="num" ${b.status === OK ? '' : 'style="text-decoration:line-through"'}>${money(b.net)}</b></button></li>`).join('')}</ul>` : '<p class="empty">ยังไม่มีการขายในช่วงนี้</p>'}`;
 };
 const salesHead = label => `<div class="row wrap"><h1 class="grow">ยอดขายของฉัน</h1><div class="seg" role="group" aria-label="ช่วงเวลา">${[['day', 'วัน'], ['week', 'สัปดาห์'], ['month', 'เดือน']].map(([k, t]) => `<button data-act="per" data-v="${k}" aria-pressed="${S.per === k}">${t}</button>`).join('')}</div></div>
@@ -455,6 +462,7 @@ const ACT = {
   openbill: () => { S.open = true; render(); }, closebill: () => { S.open = false; render(); }, checkout: checkoutDialog, deal: v => dealDialog(+v),
   sent: async (v, el) => { el.disabled = true; try { const r = await api('delivered', v); mergeBill(r.bill); saveBoot(); $('dialog').close(); toast('บันทึกว่าส่งของแล้ว'); render(); } catch (e) { el.disabled = false; toast(e.message); } }, next: () => { S.last = null; render(); },
   share: v => share(findBill(v)), mail: v => mailDialog(findBill(v)), save: v => saveImage(findBill(v)), bill: v => billDialog(findBill(v)), void: v => voidDialog(findBill(v)),
+  kind: v => { S.kind = v; render(); },
   per: v => { S.per = v; render(); }, prev: () => shift(-1), nextp: () => shift(1), goday: v => { if (v <= today()) { S.per = 'day'; S.at = v; render(); } },
   pay: v => payDialog(findBill(v)), remind: v => { const b = findBill(v), d = diffDays(b.due, today()); lineText(`เรียนคุณลูกค้า ${b.cust}\n${S.boot.company.name || 'J&N International'} ขอแจ้งยอดชำระค่าสินค้า บิลเลขที่ ${b.bill} จำนวน ${money(b.owed)} บาท ${d < 0 ? 'ครบกำหนดแล้วเมื่อวันที่ ' : 'จะครบกำหนดวันที่ '}${thDate(b.due)}\nรบกวนเตรียมชำระเงินด้วยนะคะ ขอบคุณค่ะ`); },
   count: () => { S.count = { id: uid('N') }; render(); }, nocount: () => { S.count = null; render(); }, damage: damageDialog,

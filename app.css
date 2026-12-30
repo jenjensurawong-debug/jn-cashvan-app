@@ -96,6 +96,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--red);outline:2px soli
 .figs{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;border:1.5px solid var(--line);border-radius:16px;margin:16px 0}
 .figs>div{padding:14px 18px}.figs>div+div{border-left:1px solid var(--line)}
 .figs b{display:block;font-size:22px;font-weight:650}.figs>div:first-child b{font-size:32px;line-height:1.25;color:var(--deep)}
+.two2{grid-template-columns:1fr 1fr;margin-top:-4px}.two2>div:first-child b{font-size:22px;line-height:inherit;color:inherit}.kinds{margin:12px 0 4px}.kinds button{padding:4px 8px}.kinds span{font-weight:450;opacity:.75}
 .bars{display:flex;align-items:flex-end;gap:4px;height:132px;margin:10px 0 24px}
 .bars button{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:13px;color:var(--mute);min-width:0}
 .bars i{display:block;width:100%;max-width:46px;background:var(--red);border-radius:5px 5px 0 0;min-height:2px}.bars .z i{background:var(--line)}
@@ -132,3 +133,4 @@ dialog form,dialog .in-d{padding:22px 24px}
 @media(max-width:560px){.top,.main:not(.sell),.pane{padding-left:14px;padding-right:14px}.figs b{font-size:18px}.figs>div{padding:12px}.slipcard{grid-template-columns:96px 1fr}}
 @media(min-width:900px){.onlynarrow{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:900px){.two2{grid-template-columns:1fr 1fr}.two2>div:first-child{grid-column:auto;border-bottom:0}.two2>div:nth-child(2){border-left:1px solid var(--line)}}
