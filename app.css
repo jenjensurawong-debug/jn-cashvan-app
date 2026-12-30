@@ -114,7 +114,7 @@ dialog form,dialog .in-d{padding:22px 24px}
 .done{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,300px);gap:28px;align-items:start;max-width:920px}
 .done img{width:100%;border:1px solid var(--line);box-shadow:0 6px 24px #0001}
 .done .btn{margin-top:10px}
-#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:12px 20px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100vw - 32px);z-index:9}
+#toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:12px 20px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100vw - 32px);z-index:9}
 #toast.on{opacity:1}
 
 @media(max-width:899px){
