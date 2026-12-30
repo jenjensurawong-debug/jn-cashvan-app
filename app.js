@@ -27,6 +27,7 @@ const I = {
   sell: '<path d="M4 5h2l2.2 10.5h9.6L20 8H7"/><circle cx="9.5" cy="19.5" r="1.4"/><circle cx="16.5" cy="19.5" r="1.4"/>', mine: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
   credit: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.4 2"/>', stock: '<path d="M2.5 7h11v10h-11zM13.5 10.5h4.2l3.8 3.6V17h-8z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
   day: '<path d="M4 9.5 12 4l8 5.5M5.5 10v8M10 10v8M14 10v8M18.500 10v8M3.500 20h17"/>', find: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M12 3l7.5 3v5.500c0 4.500-3 8-7.500 9.500-4.500-1.500-7.500-5-7.500-9.500V6z"/><path d="m8.500 12 2.500 2.500 4.500-5"/>',
   mail: '<path d="M3.500 6h17v12h-17zM4 7l8 6 8-6"/>', chat: '<path d="M12 4c5 0 9 3 9 7s-4 7-9 7c-.6 0-1.200 0-1.800-.1L6 21v-4c-1.900-1.300-3-3.500-3-6 0-4 4-7 9-7z"/>', cam: '<path d="M4 8h3.500L9 5.500h6L16.500 8H20v11H4z"/><circle cx="12" cy="13" r="3.200"/>'
 };
 const icon = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
@@ -69,7 +70,7 @@ function wipe() {
   const email = (me() && me().email) || (S.ses && S.ses.email);
   if (email) { LS.del('boot:' + email); if (!S.out.length) LS.del('out:' + email); if (!S.bad.length) LS.del('bad:' + email); }
   LS.del('ses');
-  Object.assign(S, { ses: null, token: null, boot: null, out: [], bad: [], tab: 'sell', cust: null, cart: [], find: '', range: null, day: null, slips: [], count: null, open: false });
+  Object.assign(S, { ses: null, token: null, boot: null, out: [], bad: [], tab: 'sell', cust: null, cart: [], find: '', range: null, day: null, slips: [], count: null, open: false, checks: null, checkErr: '' });
 }
 
 function useBoot(b, fresh) {
@@ -78,7 +79,7 @@ function useBoot(b, fresh) {
   saveBoot();
 }
 async function refresh() {
-  try { const b = await api('boot'); useBoot(b); S.range = null; if (S.tab !== 'day' && !S.count && !$('dialog[open]') && document.activeElement.tagName !== 'INPUT') render(); else paintNet(); }
+  try { const b = await api('boot'); useBoot(b); S.range = null; if (S.tab !== 'day' && S.tab !== 'check' && !S.count && !$('dialog[open]') && document.activeElement.tagName !== 'INPUT') render(); else paintNet(); }
   catch (e) { paintNet(); }
 }
 
@@ -131,14 +132,26 @@ const soon = () => credits().filter(b => diffDays(b.due, today()) <= 3);
 /** Earlier days with cash that were never sent in. */
 const missedDays = () => { const sent = new Set(S.boot.days.map(d => d.date)), m = {}; bills().forEach(b => { if (b.status === OK && b.pay === CASH && b.date < today() && !sent.has(b.date)) m[b.date] = 1; }); S.boot.history.pays.forEach(p => { if (p.how === CASH && p.date < today() && !sent.has(p.date)) m[p.date] = 1; }); return Object.keys(m).sort(); };
 
+/* ---------- receiving accounts: the server sends only those this person may use ---------- */
+const accounts = region => { const A = S.boot.accounts || [], m = A.filter(a => a.all || (a.regions || []).includes(region)); return m.length ? m : A; };
+const account = id => (S.boot.accounts || []).find(a => a.id === id);
+const accText = a => [a.bank, a.no, a.name].filter(Boolean).join(' ');
+const accPick = (L, label) => !L.length ? '<div class="note r" style="margin:12px 0 0">ยังไม่มีบัญชีรับโอนของภาคนี้ กรุณาติดต่อออฟฟิศ</div>'
+  : `<fieldset class="accs"><legend>${label}</legend>${L.map(a => `<label><input type="radio" name="acc" value="${esc(a.id)}" ${L.length === 1 ? 'checked' : ''}><span><b>${esc(a.id)}</b><br><span class="num">${esc(accText(a))}</span></span></label>`).join('')}</fieldset>`;
+const picked = f => { const x = f.querySelector('[name=acc]:checked'); return x ? x.value : ''; };
+/** Photo box inside a dialog; get() gives the picture. */
+const shotBox = '<label class="shot" style="margin-top:12px"><span>' + icon('cam').replace('<svg', '<svg width="34" height="34"') + '<br>ถ่ายหรือเลือกรูปสลิป</span><input type="file" accept="image/*"></label>';
+function shotReady(d) { let img = ''; d.addEventListener('change', async e => { if (e.target.type !== 'file' || !e.target.files[0]) return; const box = e.target.closest('.shot'); try { img = await shrink(e.target.files[0]); let i = $('img', box); if (!i) { i = new Image(); i.alt = 'สลิปที่เลือก'; $('span', box).replaceWith(i); } i.src = img; } catch (er) { toast(er.message); } }); return () => img; }
+
 /* ---------- frame ---------- */
+const tabs = () => me().admin ? [['check', 'ตรวจสอบ'], ...TABS] : TABS;
 const TABS = [['sell', 'ขาย'], ['mine', 'ยอดขาย'], ['credit', 'เครดิต'], ['stock', 'สต๊อกรถ'], ['day', 'ส่งยอด']];
 function render() {
   if (!me()) return;
   const keep = {}; document.querySelectorAll('[data-keep]').forEach(e => { keep[e.dataset.keep] = e.scrollTop; });
-  const n = { credit: soon().length, day: missedDays().length }, u = me();
+  const n = { credit: soon().length, day: missedDays().length, check: S.checks ? S.checks.voids.length + S.checks.slips.length : 0 }, u = me();
   $('#app').innerHTML = `<div class="frame"><nav class="rail" aria-label="เมนูหลัก"><span class="logo"><img src="img/logo.png" alt="J&amp;N International"></span>
-    ${TABS.map(([k, t]) => `<button data-act="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(k)}${t}${n[k] ? `<span class="badge num">${n[k]}</span>` : ''}</button>`).join('')}</nav>
+    ${tabs().map(([k, t]) => `<button data-act="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(k)}${t}${n[k] ? `<span class="badge num">${n[k]}</span>` : ''}</button>`).join('')}</nav>
     <header class="top"><div class="grow"><b>${esc(u.name)}</b> <span class="mute small">${u.van ? 'รถ ' + esc(u.van) : esc(u.role)}</span></div><span id="net"></span><button class="btn quiet sm" data-act="logout">ออกจากระบบ</button></header>
     <main class="main ${S.tab === 'sell' && !S.last ? 'sell' : ''} ${S.open ? 'open' : ''}" data-keep="${S.tab}">${VIEW[S.tab]()}</main></div>`;
   document.querySelectorAll('[data-keep]').forEach(e => { if (keep[e.dataset.keep]) e.scrollTop = keep[e.dataset.keep]; });
@@ -272,7 +285,7 @@ function checkoutDialog() {
       $('#net2', d).textContent = money(net());
       if (pay === CASH) { const n = net(), opts = [...new Set([n, Math.ceil(n / 100) * 100, Math.ceil(n / 500) * 500, Math.ceil(n / 1000) * 1000])].slice(0, 4);
         $('#how', d).innerHTML = `<label class="f">รับเงินมา (บาท)<input name="got" class="in money num" inputmode="decimal"></label><div class="quick">${opts.map(o => `<button type="button" class="num" data-got="${o}">${o === n ? 'พอดี' : money(o)}</button>`).join('')}</div><p id="chg" style="margin-top:8px;font-weight:650;font-size:20px;min-height:1.5em"></p>`;
-      } else $('#how', d).innerHTML = pay === CREDIT ? (days ? `<div class="note" style="margin:8px 0 0">เครดิต <b>${days} วัน</b> ตามที่ออฟฟิศอนุมัติ<br>ครบกำหนดชำระ <b>${thDate(addDays(today(), days))}</b></div>` : '<div class="note" style="margin:8px 0 0">ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อนเปิดบิล</div>') : '<div class="note" style="margin:8px 0 0">ตรวจว่าเงินโอนเข้าบัญชีบริษัทแล้วก่อนส่งของ</div>';
+      } else $('#how', d).innerHTML = pay === CREDIT ? (days ? `<div class="note" style="margin:8px 0 0">เครดิต <b>${days} วัน</b> ตามที่ออฟฟิศอนุมัติ<br>ครบกำหนดชำระ <b>${thDate(addDays(today(), days))}</b></div>` : '<div class="note" style="margin:8px 0 0">ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อนเปิดบิล</div>') : accPick(accounts(c.region), 'ลูกค้าโอนเข้าบัญชีไหน') + '<p class="mute small" style="margin-top:8px">หลังบันทึก ให้แนบรูปสลิปโอนของบิลนี้</p>';
     };
     how();
     d.addEventListener('click', e => {
@@ -281,25 +294,27 @@ function checkoutDialog() {
       if (p && !p.disabled) { pay = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); how(); }
       if (g) { f.got.value = g.dataset.got; change(); }
     });
-    f.oninput = e => { if (e.target.name === 'disc') how(); if (e.target.name === 'got') change(); };
+    f.oninput = e => { if (e.target.name === 'disc') { const a = picked(f); how(); if (a && pay === TRANSFER) f.querySelectorAll('[name=acc]').forEach(x => { x.checked = x.value === a; }); } if (e.target.name === 'got') change(); };
     f.onsubmit = e => {
       e.preventDefault(); const er = $('.err', d), D = disc();
       if (D < 0 || D > sub) return void (er.textContent = 'ส่วนลดต้องไม่เกินยอดขาย');
       if (pay === CASH && f.got.value && parseFloat(f.got.value.replace(/,/g, '')) < net()) return void (er.textContent = 'เงินที่รับมาน้อยกว่ายอดสุทธิ');
       if (pay === CREDIT && !days) return void (er.textContent = 'ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อน');
+      if (pay === TRANSFER && !picked(f)) return void (er.textContent = accounts(c.region).length ? 'กรุณาเลือกบัญชีที่ลูกค้าโอนเข้า' : 'ยังไม่มีบัญชีรับโอนของภาคนี้ กรุณาติดต่อออฟฟิศ');
       if (later && !(f.deliver.value >= today())) return void (er.textContent = 'กรุณาเลือกวันที่ลูกค้ารับของ');
-      if (saveSale(pay, D, f.note.value.trim(), days, later ? f.deliver.value : '')) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
+      if (saveSale(pay, D, f.note.value.trim(), days, later ? f.deliver.value : '', pay === TRANSFER ? picked(f) : '')) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
     };
   });
 }
 
-function saveSale(pay, discount, note, days, deliver) {
+function saveSale(pay, discount, note, days, deliver, acc) {
   const at = Date.now(), iso = bkk(at), c = S.cust, sub = total(), net = r2(sub - discount), date = iso.slice(0, 10);
   const bill = 'CV' + iso.slice(2, 10).replace(/-/g, '') + '-' + iso.slice(11, 19).replace(/:/g, '') + '-' + rnd(2);
   const p = { bill, at, pay, discount, note, lines: S.cart.map(l => ({ code: l.code, unit: l.unit, qty: l.qty, price: l.price, free: l.free || 0 })) };
   if (deliver) p.deliver = deliver;
+  if (acc) p.account = acc;
   if (c.local) p.newCust = { id: c.id, name: c.name, contact: c.contact, phone: c.phone, email: c.email, address: c.address, province: c.province, region: c.region }; else p.custId = c.id;
-  const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!(c.local || c.isNew), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : '', paid: pay === CREDIT ? 0 : net, owed: pay === CREDIT ? net : 0, status: OK, note, deliver: deliver || date, toSend: !!deliver, waiting: true,
+  const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!(c.local || c.isNew), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : '', paid: pay === CREDIT ? 0 : net, owed: pay === CREDIT ? net : 0, status: OK, note, deliver: deliver || date, toSend: !!deliver, waiting: true, account: acc || '', slip: pay === TRANSFER ? 'ยังไม่มีสลิป' : '', cancel: '',
     lines: S.cart.map(l => ({ name: l.name, unit: l.unitName, qty: l.qty, price: l.price, total: r2(l.qty * l.price), free: l.free || 0, pieces: deliver ? 0 : (l.qty + (l.free || 0)) * l.per })) };
   S.out.push({ type: 'sale', p, view });
   if (!saveOut() && !DEMO) { S.out.pop(); saveOut(); return false; }
@@ -310,7 +325,14 @@ function saveSale(pay, discount, note, days, deliver) {
 /* ---------- receipt ---------- */
 const receiptTitle = b => b.pay === CREDIT ? 'ใบส่งของ (เครดิต)' : 'ใบเสร็จรับเงิน';
 const shareBtns = b => `<button class="btn line full" data-act="share" data-v="${b.bill}">${icon('chat')}ส่งทาง LINE</button>${S.boot.email ? `<button class="btn alt full" data-act="mail" data-v="${b.bill}">${icon('mail')}ส่งทางอีเมล</button>` : ''}<button class="btn quiet full" data-act="save" data-v="${b.bill}">บันทึกรูปใบเสร็จ</button>`;
-function doneView() { const b = S.last; return `<div class="done"><div><h1>ขายสำเร็จ ${money(b.net)} บาท</h1><p class="mute">${esc(b.cust)} ชำระโดย${b.pay}${b.due ? ' ครบกำหนด ' + thDate(b.due) : ''}</p><div style="max-width:360px;margin-top:14px">${shareBtns(b)}<button class="btn big full" style="margin-top:26px" data-act="next">ขายรายต่อไป</button></div></div><div id="rc"></div></div>`; }
+const needSlip = b => b.status === OK && (b.slip === 'ยังไม่มีสลิป' || b.slip === 'ไม่พบเงิน');
+const slipBtn = b => needSlip(b) ? `<div class="note ${b.slip === 'ไม่พบเงิน' ? 'r' : ''}" style="margin:0">${b.slip === 'ไม่พบเงิน' ? 'ออฟฟิศไม่พบเงินโอนของบิลนี้' : 'บิลโอนต้องมีรูปสลิป'}<button class="btn full" data-act="slip" data-v="${b.bill}">${icon('cam')}แนบสลิปโอน</button></div>` : '';
+function slipDialog(b) {
+  dialog(`<form>${head('แนบสลิปโอน')}<p>${esc(b.cust)} ยอด <b class="num">${money(b.net)}</b> บาท</p>${shotBox}<p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">บันทึกสลิป</button></form>`, d => {
+    const f = $('form', d), img = shotReady(d); f.onsubmit = e => { e.preventDefault(); if (!img()) return void ($('.err', f).textContent = 'กรุณาแนบรูปสลิป'); run(f, async () => { await flushFirst(); const r = await api('addSlip', b.bill, img()); mergeBill(r.bill); if (S.last && S.last.bill === b.bill) S.last = r.bill; saveBoot(); d.close(); toast('แนบสลิปแล้ว รอออฟฟิศตรวจ'); render(); }); };
+  });
+}
+function doneView() { const b = S.last; return `<div class="done"><div><h1>ขายสำเร็จ ${money(b.net)} บาท</h1><p class="mute">${esc(b.cust)} ชำระโดย${b.pay}${b.due ? ' ครบกำหนด ' + thDate(b.due) : ''}</p><div style="max-width:360px;margin-top:14px">${slipBtn(b)}${shareBtns(b)}<button class="btn big full" style="margin-top:26px" data-act="next">ขายรายต่อไป</button></div></div><div id="rc"></div></div>`; }
 let logo; const loadLogo = () => logo || (logo = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = $('.rail img') ? $('.rail img').src : 'img/logo.png'; }));
 const shots = {};
 async function drawReceipt(b) {
@@ -334,7 +356,11 @@ async function drawReceipt(b) {
     T('ชำระโดย', P, 22); T(b.pay, W - P, 22, 600, 0, 'right'); y += 34;
     if (b.deliver && b.deliver !== b.date) { T('วันที่ส่งของ', P, 22); T(thDate(b.deliver), W - P, 22, 600, 0, 'right'); y += 34; }
     if (b.due) { T('ครบกำหนดชำระ', P, 22); T(thDate(b.due), W - P, 22, 600, 0, 'right'); y += 34; }
-    y += 24; if (co.footer) { T(co.footer, W / 2, 22, 500, 0, 'center'); y += 32; } T('เอกสารนี้ไม่ใช่ใบกำกับภาษี', W / 2, 18, 500, '#66727A', 'center');
+    const A = b.pay === CREDIT ? accounts((customers().find(x => x.id === b.custId) || {}).region) : [account(b.account)].filter(Boolean);
+    y += 6; rule(); y += 40; T(A.length ? 'โอนเข้าบัญชีในบิลนี้เท่านั้น' : b.pay === CASH ? 'บิลนี้ชำระเป็นเงินสด' : 'กรุณาถามเลขบัญชีจากออฟฟิศก่อนโอน', W / 2, 22, 700, '#AE2820', 'center'); y += 34;
+    A.forEach(a => { g.font = '600 22px Anuphan'; wrap(accText(a), W - P * 2).forEach(t => { T(t, W / 2, 22, 600, 0, 'center'); y += 32; }); });
+    g.font = '500 20px Anuphan'; wrap('ห้ามโอนเข้าบัญชีอื่นที่พนักงานแจ้งเอง' + (co.hotline ? ' หากพบ โทร ' + co.hotline : ''), W - P * 2).forEach(t => { T(t, W / 2, 20, 500, '#66727A', 'center'); y += 30; });
+    y += 20; if (co.footer) { T(co.footer, W / 2, 22, 500, 0, 'center'); y += 32; } T('เอกสารนี้ไม่ใช่ใบกำกับภาษี', W / 2, 18, 500, '#66727A', 'center');
     if (b.status !== OK && real) { g.save(); g.translate(W / 2, y / 2); g.rotate(-.4); g.font = '700 110px Anuphan'; g.globalAlpha = .22; g.fillStyle = '#AE2820'; g.textAlign = 'center'; g.fillText('ยกเลิก', 0, 0); g.restore(); }
     return y + 40;
   };
@@ -350,8 +376,10 @@ const lineText = t => window.open('https://line.me/R/share?text=' + encodeURICom
 async function share(b) {
   const f = shots[b.bill];
   if (f && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  lineText([S.boot.company.name, receiptTitle(b) + ' ' + b.bill, 'วันที่ ' + thDate(b.date), 'ลูกค้า ' + b.cust, ...b.lines.map(l => `- ${l.name} ${money(l.qty)} ${l.unit} = ${money(l.total)}${l.free ? ' (แถม ' + money(l.free) + ')' : ''}`), b.deliver && b.deliver !== b.date ? 'วันที่ส่งของ ' + thDate(b.deliver) : '', b.disc ? 'ส่วนลด ' + money(b.disc) : '', 'ยอดสุทธิ ' + money(b.net) + ' บาท (' + b.pay + ')', b.due ? 'ครบกำหนดชำระ ' + thDate(b.due) : ''].filter(Boolean).join('\n'));
+  lineText([S.boot.company.name, receiptTitle(b) + ' ' + b.bill, 'วันที่ ' + thDate(b.date), 'ลูกค้า ' + b.cust, ...b.lines.map(l => `- ${l.name} ${money(l.qty)} ${l.unit} = ${money(l.total)}${l.free ? ' (แถม ' + money(l.free) + ')' : ''}`), b.deliver && b.deliver !== b.date ? 'วันที่ส่งของ ' + thDate(b.deliver) : '', b.disc ? 'ส่วนลด ' + money(b.disc) : '', 'ยอดสุทธิ ' + money(b.net) + ' บาท (' + b.pay + ')', b.due ? 'ครบกำหนดชำระ ' + thDate(b.due) : '', ...payTo(b)].filter(Boolean).join('\n'));
 }
+/** Account lines for a text message about a bill that is not paid yet. */
+function payTo(b) { return b.pay === CREDIT ? ['โอนเข้าบัญชีนี้เท่านั้น', ...accounts((customers().find(x => x.id === b.custId) || {}).region).map(accText)].slice(0, (S.boot.accounts || []).length ? 9 : 0) : []; }
 function saveImage(b) { const f = shots[b.bill]; if (!f) return toast('กำลังสร้างรูป กรุณาแตะอีกครั้ง'); const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
 function mailDialog(b) {
   const c = customers().find(x => x.id === b.custId);
@@ -360,12 +388,12 @@ function mailDialog(b) {
   });
 }
 function billDialog(b) {
-  const can = b.status === OK && !b.waiting && (me().admin || b.date === today());
-  dialog(`<div class="in-d">${head('บิล ' + esc(b.cust))}<div class="done" style="grid-template-columns:1fr"><div id="rc2" style="max-width:320px;margin:auto"></div><div style="max-width:none">${b.status === OK ? shareBtns(b) : ''}${b.waiting ? '<p class="mute" style="margin-top:12px">บิลนี้ยังรอส่งเข้าระบบ</p>' : ''}${b.toSend && b.status === OK && !b.waiting ? `<button class="btn full" data-act="sent" data-v="${b.bill}">ลูกค้าได้รับของแล้ว</button>` : ''}${can ? `<button class="btn quiet full" data-act="void" data-v="${b.bill}">ยกเลิกบิลนี้</button>` : ''}${b.note ? `<p class="mute small" style="margin-top:12px">หมายเหตุ: ${esc(b.note)}</p>` : ''}</div></div></div>`, d => paintReceipt(b, $('#rc2', d)));
+  const can = b.status === OK && !b.waiting && b.cancel !== 'รอตรวจ' && !(b.pay === CREDIT && b.paid > 0);
+  dialog(`<div class="in-d">${head('บิล ' + esc(b.cust))}<div class="done" style="grid-template-columns:1fr"><div id="rc2" style="max-width:320px;margin:auto"></div><div style="max-width:none">${b.waiting ? '' : slipBtn(b)}${b.cancel === 'รอตรวจ' && b.status === OK ? '<div class="note" style="margin:0 0 10px">ส่งคำขอยกเลิกแล้ว รอออฟฟิศอนุมัติ บิลนี้ยังมีผลอยู่</div>' : ''}${b.cancel === 'ไม่อนุมัติ' ? '<div class="note r" style="margin:0 0 10px">ออฟฟิศไม่อนุมัติให้ยกเลิกบิลนี้</div>' : ''}${b.status === OK ? shareBtns(b) : ''}${b.waiting ? '<p class="mute" style="margin-top:12px">บิลนี้ยังรอส่งเข้าระบบ</p>' : ''}${b.toSend && b.status === OK && !b.waiting ? `<button class="btn full" data-act="sent" data-v="${b.bill}">ลูกค้าได้รับของแล้ว</button>` : ''}${can ? `<button class="btn quiet full" data-act="void" data-v="${b.bill}">${me().admin ? 'ยกเลิกบิลนี้' : 'ขอยกเลิกบิล'}</button>` : ''}${b.note ? `<p class="mute small" style="margin-top:12px">หมายเหตุ: ${esc(b.note)}</p>` : ''}</div></div></div>`, d => paintReceipt(b, $('#rc2', d)));
 }
 function voidDialog(b) {
-  dialog(`<form>${head('ยกเลิกบิล')}<p>บิล ${esc(b.cust)} ยอด ${money(b.net)} บาท สินค้าจะกลับเข้าสต๊อกรถ</p><label class="f">เหตุผล<input name="why" required maxlength="200"></label><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">ยกเลิกบิล</button></form>`, d => {
-    const f = $('form', d); f.onsubmit = e => { e.preventDefault(); run(f, async () => { const r = await api('voidSale', b.bill, f.why.value.trim()); mergeBill(r.bill); if (r.customer) mergeCust(r.customer); S.boot.stock = r.stock; saveBoot(); S.day = null; d.close(); toast('ยกเลิกบิลแล้ว'); render(); }); };
+  dialog(`<form>${head(me().admin ? 'ยกเลิกบิล' : 'ขอยกเลิกบิล')}<p>บิล ${esc(b.cust)} ยอด ${money(b.net)} บาท ${me().admin ? 'สินค้าจะกลับเข้าสต๊อกรถ' : 'ออฟฟิศจะโทรถามร้านก่อนอนุมัติ ระหว่างนี้บิลและเงินสดที่ต้องฝากยังเหมือนเดิม'}</p><label class="f">เหตุผล<input name="why" required maxlength="200"></label><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">${me().admin ? 'ยกเลิกบิล' : 'ส่งคำขอ'}</button></form>`, d => {
+    const f = $('form', d); f.onsubmit = e => { e.preventDefault(); run(f, async () => { const r = await api('voidSale', b.bill, f.why.value.trim()); mergeBill(r.bill); if (r.customer) mergeCust(r.customer); S.boot.stock = r.stock; saveBoot(); S.day = null; d.close(); toast(r.bill.status === OK ? 'ส่งคำขอแล้ว รอออฟฟิศอนุมัติ' : 'ยกเลิกบิลแล้ว'); render(); if (S.tab === 'check') loadChecks(); }); };
   });
 }
 
@@ -393,8 +421,10 @@ VIEW.mine = () => {
   const comm = has(R.isNew) && has(R.old)
     ? `<div class="goal"><div class="row"><span class="grow">ค่าคอมของฉัน<br><span class="mute small">ใหม่ ${R.isNew}% + เก่า ${R.old}% จากยอดหลังหักส่วนลด</span></span><b class="num" id="comm">${money(Math.round(net(true) * R.isNew + net(false) * R.old) / 100)} บาท</b></div></div>`
     : `<div class="goal"><div class="row"><span class="grow">ค่าคอมของฉัน</span><span class="mute" id="comm">ยังไม่ได้กำหนดอัตรา</span></div></div>`;
-  return send + salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${split}${comm}${target}${bars}
-    ${B.length ? `<ul class="list">${B.sort((a, b) => a.date + a.time < b.date + b.time ? 1 : -1).map(b => `<li><button data-act="bill" data-v="${b.bill}"><span class="grow"><b>${esc(b.cust)}</b> ${b.isNew ? '<span class="chip g">ลูกค้าใหม่</span>' : ''}<br><span class="mute small">${S.per === 'day' ? '' : thDate(b.date, 1) + ' '}${b.time} น. ${esc(b.lines.map(l => l.name + ' ' + money(l.qty) + ' ' + l.unit + (l.free ? ' แถม ' + money(l.free) : '')).join(', '))}</span></span>${b.toSend && b.status === OK ? '<span class="chip y">รอส่งของ</span>' : ''}${b.waiting && waiting().some(o => o.view.bill === b.bill) ? '<span class="chip y">รอส่ง</span>' : ''}<span class="chip ${b.status !== OK ? '' : b.pay === CREDIT ? 'r' : ''}">${b.status === OK ? b.pay : 'ยกเลิก'}</span><b class="num" ${b.status === OK ? '' : 'style="text-decoration:line-through"'}>${money(b.net)}</b></button></li>`).join('')}</ul>` : '<p class="empty">ยังไม่มีการขายในช่วงนี้</p>'}`;
+  const noSlip = bills().filter(b => needSlip(b) && !b.waiting);
+  const slipNote = noSlip.length ? `<div class="note"><b>บิลโอนที่ต้องแนบสลิป ${noSlip.length} บิล</b>${noSlip.map(b => `<button class="waitrow" data-act="slip" data-v="${b.bill}"><span class="grow">${esc(b.cust)} <span class="num">${money(b.net)}</span></span><span>${b.slip === 'ไม่พบเงิน' ? 'ไม่พบเงิน ' : ''}${thDate(b.date, 1)}</span></button>`).join('')}</div>` : '';
+  return slipNote + send + salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${split}${comm}${target}${bars}
+    ${B.length ? `<ul class="list">${B.sort((a, b) => a.date + a.time < b.date + b.time ? 1 : -1).map(b => `<li><button data-act="bill" data-v="${b.bill}"><span class="grow"><b>${esc(b.cust)}</b> ${b.isNew ? '<span class="chip g">ลูกค้าใหม่</span>' : ''}<br><span class="mute small">${S.per === 'day' ? '' : thDate(b.date, 1) + ' '}${b.time} น. ${esc(b.lines.map(l => l.name + ' ' + money(l.qty) + ' ' + l.unit + (l.free ? ' แถม ' + money(l.free) : '')).join(', '))}</span></span>${b.toSend && b.status === OK ? '<span class="chip y">รอส่งของ</span>' : ''}${needSlip(b) ? `<span class="chip ${b.slip === 'ไม่พบเงิน' ? 'r' : 'y'}">${b.slip}</span>` : ''}${b.status === OK && b.cancel === 'รอตรวจ' ? '<span class="chip y">รออนุมัติยกเลิก</span>' : ''}${b.waiting && waiting().some(o => o.view.bill === b.bill) ? '<span class="chip y">รอส่ง</span>' : ''}<span class="chip ${b.status !== OK ? '' : b.pay === CREDIT ? 'r' : ''}">${b.status === OK ? b.pay : 'ยกเลิก'}</span><b class="num" ${b.status === OK ? '' : 'style="text-decoration:line-through"'}>${money(b.net)}</b></button></li>`).join('')}</ul>` : '<p class="empty">ยังไม่มีการขายในช่วงนี้</p>'}`;
 };
 const salesHead = label => `<div class="row wrap"><h1 class="grow">ยอดขายของฉัน</h1><div class="seg" role="group" aria-label="ช่วงเวลา">${[['day', 'วัน'], ['week', 'สัปดาห์'], ['month', 'เดือน']].map(([k, t]) => `<button data-act="per" data-v="${k}" aria-pressed="${S.per === k}">${t}</button>`).join('')}</div></div>
   <div class="row" style="margin-top:14px"><button class="btn quiet sm" data-act="prev">ก่อนหน้า</button><b class="grow" style="text-align:center;font-weight:650">${label}</b><button class="btn quiet sm" data-act="nextp" ${period()[1] >= today() ? 'disabled' : ''}>ถัดไป</button></div>`;
@@ -409,9 +439,9 @@ VIEW.credit = () => {
 };
 function payDialog(b) {
   let how = CASH; const id = uid('P');
-  dialog(`<form>${head('รับชำระเครดิต')}<p>${esc(b.cust)} ค้าง <b class="num">${money(b.owed)}</b> บาท</p><label class="f">จำนวนเงินที่รับ (บาท)<input name="amt" class="in money num" inputmode="decimal" value="${b.owed}" required></label><div class="seg" style="margin-top:14px" role="group" aria-label="วิธีรับเงิน">${[CASH, TRANSFER].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}">${p}</button>`).join('')}</div><p class="mute small" style="margin-top:8px">เงินสดที่เก็บได้จะรวมในยอดที่ต้องฝากวันนี้</p><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:14px">บันทึกรับชำระ</button></form>`, d => {
-    d.addEventListener('click', e => { const p = e.target.closest('[data-p]'); if (p) { how = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); } });
-    const f = $('form', d); f.onsubmit = e => { e.preventDefault(); run(f, async () => { const amount = r2(parseFloat(f.amt.value.replace(/,/g, ''))); const r = await api('pay', { id, bill: b.bill, amount, how }); S.boot.credits = r.credits; mergeBill(r.bill); if (!S.boot.history.pays.some(p => p.id === id)) S.boot.history.pays.push({ id, date: today(), bill: b.bill, cust: b.cust, amount, how }); saveBoot(); S.day = null; d.close(); toast('บันทึกรับชำระแล้ว'); render(); }); };
+  dialog(`<form>${head('รับชำระเครดิต')}<p>${esc(b.cust)} ค้าง <b class="num">${money(b.owed)}</b> บาท</p><label class="f">จำนวนเงินที่รับ (บาท)<input name="amt" class="in money num" inputmode="decimal" value="${b.owed}" required></label><div class="seg" style="margin-top:14px" role="group" aria-label="วิธีรับเงิน">${[CASH, TRANSFER].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}">${p}</button>`).join('')}</div><p class="mute small" style="margin-top:8px">เงินสดที่เก็บได้จะรวมในยอดที่ต้องฝากวันนี้</p><div id="tr" hidden>${accPick(accounts((customers().find(x => x.id === b.custId) || {}).region), 'ลูกค้าโอนเข้าบัญชีไหน')}${shotBox}</div><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:14px">บันทึกรับชำระ</button></form>`, d => {
+    d.addEventListener('click', e => { const p = e.target.closest('[data-p]'); if (p) { how = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); $('#tr', d).hidden = how !== TRANSFER; } });
+    const f = $('form', d), img = shotReady(d); f.onsubmit = e => { e.preventDefault(); if (how === TRANSFER && !picked(f)) return void ($('.err', f).textContent = 'กรุณาเลือกบัญชีที่ลูกค้าโอนเข้า'); if (how === TRANSFER && !img()) return void ($('.err', f).textContent = 'กรุณาแนบรูปสลิปโอน'); run(f, async () => { const amount = r2(parseFloat(f.amt.value.replace(/,/g, ''))); const r = await api('pay', { id, bill: b.bill, amount, how, ...(how === TRANSFER ? { photo: img(), account: picked(f) } : {}) }); S.boot.credits = r.credits; mergeBill(r.bill); if (!S.boot.history.pays.some(p => p.id === id)) S.boot.history.pays.push({ id, date: today(), bill: b.bill, cust: b.cust, amount, how }); saveBoot(); S.day = null; d.close(); toast('บันทึกรับชำระแล้ว'); render(); }); };
   });
 }
 
@@ -446,10 +476,10 @@ VIEW.day = () => {
   return `<div class="narrow">${miss.map(d => `<button class="note" style="width:100%;text-align:left" data-act="dayat" data-v="${d}">ยังไม่ได้ส่งยอดวันที่ <b>${thDate(d)}</b> แตะเพื่อส่งย้อนหลัง</button>`).join('')}
     <div class="row wrap"><h1 class="grow">ส่งยอด${k === today() ? 'วันนี้' : 'วันที่ ' + thDate(k)}</h1>${k === today() ? '' : '<button class="btn quiet sm" data-act="dayat" data-v="">กลับไปวันนี้</button>'}</div>
     ${!D ? `<p class="empty">${S.dayErr ? esc(S.dayErr) + '<br><br><button class="btn" data-act="dayretry">ลองอีกครั้ง</button>' : 'กำลังโหลดยอด'}</p>` : `
-    ${s ? `<div class="note ${s.diff ? 'r' : 'g'}" style="margin-top:14px"><b style="font-size:20px">${s.diff ? 'ยอดฝาก' + s.result + ' ' + money(Math.abs(s.diff)) + ' บาท' : 'ส่งยอดแล้ว ยอดตรงกัน'}</b><br>ฝาก ${money(s.deposit)} บาท ค่าธรรมเนียม ${money(s.fee)} บาท สลิป ${s.slips} ใบ${s.diff < 0 ? '<br>ถ้าฝากเพิ่ม ให้แนบสลิปใบใหม่ด้านล่าง' : ''}</div>` : ''}
+    ${s ? `<div class="note ${s.diff ? 'r' : 'g'}" style="margin-top:14px"><b style="font-size:20px">${s.diff ? 'ยอดฝาก' + s.result + ' ' + money(Math.abs(s.diff)) + ' บาท' : 'ส่งยอดแล้ว ยอดตรงกัน'}</b><br>ฝาก ${money(s.deposit)} บาท ค่าธรรมเนียม ${money(s.fee)} บาท สลิป ${s.slips} ใบ${(s.bank || []).length ? '<br>' + (s.bank.includes('ไม่พบเงิน') ? 'ออฟฟิศไม่พบเงินฝากบางรายการ กรุณาติดต่อออฟฟิศ' : s.bank.every(x => x === 'เงินเข้าแล้ว') ? 'ออฟฟิศตรวจแล้ว เงินเข้าบัญชีครบ' : 'รอออฟฟิศตรวจกับธนาคาร') : ''}${s.diff < 0 ? '<br>ถ้าฝากเพิ่ม ให้แนบสลิปใบใหม่ด้านล่าง' : ''}</div>` : ''}
     <table class="num" style="margin-top:10px"><tr><td>ขายเงินสด</td><td class="right">${money(t.cash)}</td></tr><tr><td>เก็บเงินเครดิตเป็นเงินสด</td><td class="right">${money(t.collected)}</td></tr><tr class="tot"><td>เงินสดที่ต้องฝาก</td><td class="right" style="font-size:28px;color:var(--deep)">${money(t.due)}</td></tr></table>
     <p class="mute small">ยอดขายทั้งวัน ${money(t.total)} บาท จาก ${t.bills} บิล (โอน ${money(t.transfer)} เครดิต ${money(t.credit)})</p>
-    ${S.slips.map((x, i) => `<div class="slipcard"><label class="shot">${x.photo ? `<img src="${x.photo}" alt="สลิปใบที่ ${i + 1}">` : `<span>${icon('cam').replace('<svg', '<svg width="34" height="34"')}<br>ถ่ายหรือเลือกรูปสลิป</span>`}<input type="file" accept="image/*" data-shot="${i}"></label><div><div class="row"><b class="grow">สลิปใบที่ ${i + 1}</b><button class="btn quiet sm" data-act="rmslip" data-v="${i}">ลบ</button></div><label class="f" style="margin-top:6px">ยอดฝาก (บาท)<input class="num" inputmode="decimal" data-sl="amount" data-i="${i}" value="${esc(x.amount)}"></label><label class="f">ค่าธรรมเนียม (บาท)<input class="num" inputmode="decimal" data-sl="fee" data-i="${i}" value="${esc(x.fee)}"></label></div></div>`).join('')}
+    ${S.slips.map((x, i) => `<div class="slipcard"><label class="shot">${x.photo ? `<img src="${x.photo}" alt="สลิปใบที่ ${i + 1}">` : `<span>${icon('cam').replace('<svg', '<svg width="34" height="34"')}<br>ถ่ายหรือเลือกรูปสลิป</span>`}<input type="file" accept="image/*" data-shot="${i}"></label><div><div class="row"><b class="grow">สลิปใบที่ ${i + 1}</b><button class="btn quiet sm" data-act="rmslip" data-v="${i}">ลบ</button></div><label class="f" style="margin-top:6px">ยอดฝาก (บาท)<input class="num" inputmode="decimal" data-sl="amount" data-i="${i}" value="${esc(x.amount)}"></label><label class="f">ค่าธรรมเนียม (บาท)<input class="num" inputmode="decimal" data-sl="fee" data-i="${i}" value="${esc(x.fee)}"></label>${(S.boot.accounts || []).length ? `<label class="f">ฝากเข้าบัญชี<select data-sa="${i}"><option value="">เลือกบัญชี</option>${S.boot.accounts.map(a => `<option value="${esc(a.id)}" ${x.account === a.id || S.boot.accounts.length === 1 ? 'selected' : ''}>${esc(a.id)}</option>`).join('')}</select></label>` : ''}</div></div>`).join('')}
     <button class="btn alt full" style="margin-top:14px" data-act="addslip">${icon('plus')}เพิ่มสลิปฝากเงิน</button>
     ${S.slips.length ? `<div class="sum" style="margin-top:10px"><span id="daysum">${daySum(t, s, sum)}</span></div>` : ''}
     <form id="dform"><label class="f">หมายเหตุ (ไม่บังคับ)<input name="note" maxlength="300" value="${esc(S.dayNote || '')}"></label><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px" ${S.slips.length || (!s && !t.due) ? '' : 'disabled'}>${s ? 'ส่งสลิปเพิ่ม' : 'ส่งยอด'}</button></form>`}</div>`;
@@ -457,6 +487,28 @@ VIEW.day = () => {
 function daySum(t, s, sum) { const dep = sum.d + (s ? s.deposit : 0), fee = sum.f + (s ? s.fee : 0), d = r2(dep + fee - t.due); return Math.abs(d) < .01 || Math.abs(dep - t.due) < .01 ? '<span style="color:var(--ok)">ยอดฝากตรงกับยอดขาย</span>' : `<span style="color:var(--deep)">ยอดฝากรวมค่าธรรมเนียม${d < 0 ? 'ขาด' : 'เกิน'} ${money(Math.abs(d))} บาท</span>`; }
 async function loadDay(k) { S.dayBusy = true; S.dayErr = ''; try { await flushFirst(); S.day = { date: k, ...await api('dayStatus', k) }; } catch (e) { S.dayErr = e.message; } if (S.tab === 'day' && me()) render(); S.dayBusy = false; }
 function shrink(file) { return new Promise((ok, no) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { const s = Math.min(1, 1400 / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.round(i.width * s); c.height = Math.round(i.height * s); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .78)); }; i.onerror = () => { URL.revokeObjectURL(u); no(new Error('เปิดรูปนี้ไม่ได้ กรุณาเลือกรูปอื่น')); }; i.src = u; }); }
+
+/* ---------- head office checks (admins only; the server builds the list) ---------- */
+const by = (L, f) => { const m = new Map(); L.forEach(x => { const k = f(x); m.set(k, (m.get(k) || []).concat(x)); }); return [...m]; };
+const tel = p => p ? `<a href="tel:${esc(String(p).replace(/[^\d+]/g, ''))}">${esc(p)}</a>` : 'ไม่มีเบอร์';
+VIEW.check = () => {
+  const C = S.checks;
+  if (!C) { if (!S.checkBusy) loadChecks(); return `<h1>ตรวจสอบ</h1><p class="empty">${S.checkErr ? esc(S.checkErr) + '<br><br><button class="btn" data-act="recheck">ลองอีกครั้ง</button>' : 'กำลังโหลด'}</p>`; }
+  const sec = (t, n, body, none) => `<section class="chk"><h2>${t} <span class="chip ${n ? 'y' : 'g'} num">${n}</span></h2>${n ? body : `<p class="mute">${none}</p>`}</section>`;
+  return `<div class="narrow"><div class="row"><h1 class="grow">ตรวจสอบ</h1><button class="btn quiet sm" data-act="recheck">${S.checkBusy ? 'กำลังโหลด' : 'อัปเดต'}</button></div>
+    ${sec('คำขอยกเลิกบิล', C.voids.length, `<ul class="list">${C.voids.map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.cust)}</b> ${tel(x.phone)}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)} ${esc(x.pay)} เลขบิล ${esc(x.bill)}</span><br>เหตุผล: ${esc(x.why)}</span><b class="num">${money(x.amount)}</b><button class="btn alt sm" data-act="novoid" data-v="${esc(x.id)}">ไม่อนุมัติ</button><button class="btn sm" data-act="okvoid" data-v="${esc(x.id)}">อนุมัติ</button></div></li>`).join('')}</ul>`, 'ไม่มีคำขอ')}
+    ${sec('เงินที่ต้องหาในบัญชีธนาคาร', C.slips.length, by(C.slips, x => x.account || 'ไม่ได้ระบุบัญชี').map(([a, L]) => `<h3>${esc(a)} <span class="mute num">${money(L.reduce((s, x) => s + x.amount, 0))} บาท</span></h3><ul class="list">${L.map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.cust || x.seller)}</b> ${x.missing ? '<span class="chip r">ไม่พบเงิน</span>' : ''}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.kind)} ${x.cust ? esc(x.seller) : ''} ${esc(x.ref)}</span>${x.note ? '<br><span class="small">' + esc(x.note) + '</span>' : ''}</span>${x.urls.length ? x.urls.map((u, i) => `<a class="btn quiet sm" href="${esc(u)}" target="_blank" rel="noopener">ดูสลิป${x.urls.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('') : '<span class="chip r">ยังไม่มีสลิป</span>'}<b class="num" style="min-width:80px;text-align:right">${money(x.amount)}</b>${x.missing ? '' : `<button class="btn alt sm" data-act="nomoney" data-v="${esc(x.id)}">ไม่พบเงิน</button>`}<button class="btn sm" data-act="money" data-v="${esc(x.id)}">เงินเข้าแล้ว</button></div></li>`).join('')}</ul>`).join(''), 'ตรวจครบแล้ว')}
+    ${sec('เรื่องที่ควรถาม', C.alerts.length, '<p class="mute small">เป็นเหตุผลให้ถาม ยังไม่ใช่หลักฐานว่าทำผิด</p>' + by(C.alerts, x => x.t).map(([t, L]) => `<details><summary><b>${esc(t)}</b> <span class="chip num">${L.length}</span></summary><ul class="list">${L.map(x => `<li><div class="item"><span class="grow">${esc(x.d)}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)}</span></span></div></li>`).join('')}</ul></details>`).join(''), 'ไม่มีเรื่องผิดปกติ')}
+    ${sec('ร้านที่ควรโทรหา', C.calls.length, `<ul class="list">${C.calls.map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.name)}</b> <span class="chip ${x.why === 'ร้านใหม่' ? 'g' : ''}">${esc(x.why)}</span><br>${tel(x.phone)}${x.typed ? ' <span class="mute small">เบอร์ที่พนักงานใส่เอง</span>' : ''}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)} ${esc(x.pay)}${x.owed ? ' ค้าง ' + money(x.owed) : ''}</span></span><b class="num">${money(x.amount)}</b></div></li>`).join('')}</ul>`, 'ยังไม่มีร้านให้โทร')}</div>`;
+};
+async function loadChecks() { S.checkBusy = true; S.checkErr = ''; try { S.checks = await api('checks'); } catch (e) { S.checkErr = e.message; S.checks = null; } S.checkBusy = false; if (S.tab === 'check' && me() && !$('dialog[open]')) render(); }
+/** A decision on one item. The reason is asked for only where the server needs one. */
+function decide(title, text, label, button, fn) {
+  dialog(`<form>${head(title)}<p>${text}</p>${label ? `<label class="f">${label}<input name="why" required maxlength="200"></label>` : ''}<p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">${button}</button></form>`, d => {
+    const f = $('form', d); f.onsubmit = e => { e.preventDefault(); run(f, async () => { const c = await fn(label ? f.why.value.trim() : ''); d.close(); toast('บันทึกแล้ว'); if (c && c.voids) { S.checks = c; render(); } else await loadChecks(); }); };
+  });
+}
+const chkItem = (k, id) => S.checks[k].find(x => x.id === id), chkText = x => `${esc(x.cust || x.seller)} ยอด <b class="num">${money(x.amount)}</b> บาท`;
 
 /* ---------- problems, sign-out ---------- */
 function problems() {
@@ -471,7 +523,7 @@ async function logout() {
 
 /* ---------- events ---------- */
 const ACT = {
-  tab: v => { S.tab = v; S.last = null; S.open = false; S.count = null; if (v === 'mine') S.at = today(); if (v === 'day') { S.day = null; } render(); $('.main').scrollTop = 0; },
+  tab: v => { S.tab = v; S.last = null; S.open = false; S.count = null; if (v === 'mine') S.at = today(); if (v === 'day') { S.day = null; } if (v === 'check') { S.checks = null; S.checkErr = ''; } render(); $('.main').scrollTop = 0; },
   cust: v => { S.cust = customers().find(c => c.id === v); S.find = ''; render(); }, nocust: () => { S.cust = null; S.open = false; render(); }, newcust: newCustDialog,
   add: v => itemDialog(v),
   inc: v => { S.cart[v].qty++; render(); }, dec: v => { if (--S.cart[v].qty < 1) S.cart.splice(v, 1); if (!S.cart.length) S.open = false; render(); },
@@ -480,7 +532,12 @@ const ACT = {
   share: v => share(findBill(v)), mail: v => mailDialog(findBill(v)), save: v => saveImage(findBill(v)), bill: v => billDialog(findBill(v)), void: v => voidDialog(findBill(v)),
   kind: v => { S.kind = v; render(); },
   per: v => { S.per = v; render(); }, prev: () => shift(-1), nextp: () => shift(1), goday: v => { if (v <= today()) { S.per = 'day'; S.at = v; render(); } },
-  pay: v => payDialog(findBill(v)), remind: v => { const b = findBill(v), d = diffDays(b.due, today()); lineText(`เรียนคุณลูกค้า ${b.cust}\n${S.boot.company.name || 'J&N International'} ขอแจ้งยอดชำระค่าสินค้า บิลเลขที่ ${b.bill} จำนวน ${money(b.owed)} บาท ${d < 0 ? 'ครบกำหนดแล้วเมื่อวันที่ ' : 'จะครบกำหนดวันที่ '}${thDate(b.due)}\nรบกวนเตรียมชำระเงินด้วยนะคะ ขอบคุณค่ะ`); },
+  pay: v => payDialog(findBill(v)), remind: v => { const b = findBill(v), d = diffDays(b.due, today()); lineText(`เรียนคุณลูกค้า ${b.cust}\n${S.boot.company.name || 'J&N International'} ขอแจ้งยอดชำระค่าสินค้า บิลเลขที่ ${b.bill} จำนวน ${money(b.owed)} บาท ${d < 0 ? 'ครบกำหนดแล้วเมื่อวันที่ ' : 'จะครบกำหนดวันที่ '}${thDate(b.due)}\n${payTo(b).map(x => x + '\n').join('')}รบกวนเตรียมชำระเงินด้วยนะคะ ขอบคุณค่ะ`); },
+  slip: v => slipDialog(findBill(v)), recheck: () => { if (S.checkBusy) return; S.checks = null; S.checkErr = ''; render(); },
+  okvoid: v => { const x = chkItem('voids', v); decide('อนุมัติยกเลิกบิล', chkText(x) + ' สินค้าจะกลับเข้าสต๊อกรถ', 'ร้านยืนยันว่าอย่างไร', 'ยกเลิกบิล', w => api('voidSale', x.bill, w)); },
+  novoid: v => decide('ไม่อนุมัติ', chkText(chkItem('voids', v)), 'เหตุผล', 'ไม่อนุมัติ', w => api('refuseVoid', v, w)),
+  money: v => decide('เงินเข้าแล้ว', chkText(chkItem('slips', v)) + '<br>ยืนยันว่าเห็นยอดนี้ในรายการเดินบัญชีแล้ว ไม่ใช่ดูจากสลิปอย่างเดียว', '', 'ยืนยันเงินเข้า', () => api('checkSlip', v, true, '')),
+  nomoney: v => decide('ไม่พบเงิน', chkText(chkItem('slips', v)), 'หมายเหตุ', 'บันทึกว่าไม่พบเงิน', w => api('checkSlip', v, false, w)),
   count: () => { S.count = { id: uid('N') }; render(); }, nocount: () => { S.count = null; render(); }, damage: damageDialog,
   restock: async () => { if (S.busy) return; S.busy = true; render(); try { S.boot.stock = await api('refreshStock'); saveBoot(); toast('อัปเดตสต๊อกแล้ว'); } catch (e) { toast(e.message); } S.busy = false; if (me()) render(); },
   dayat: v => { S.dayAt = v || today(); S.day = null; S.slips = []; S.slipId = null; render(); }, dayretry: () => { S.day = null; S.dayErr = ''; render(); }, addslip: () => { S.slips.push({ amount: '', fee: '' }); render(); }, rmslip: v => { S.slips.splice(v, 1); render(); },
@@ -497,6 +554,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.qty) { const n = parseInt(t.value, 10); if (n > 0 && n <= 100000) S.cart[t.dataset.qty].qty = n; render(); }
+  if (t.dataset.sa) S.slips[t.dataset.sa].account = t.value;
   if (t.dataset.shot && t.files[0]) { const i = +t.dataset.shot; try { S.slips[i].photo = await shrink(t.files[0]); render(); } catch (er) { toast(er.message); } }
 });
 document.addEventListener('submit', e => {
@@ -505,8 +563,10 @@ document.addEventListener('submit', e => {
     e.preventDefault(); const f = e.target;
     if (S.slips.some(x => !x.photo)) return void ($('.err', f).textContent = 'กรุณาแนบรูปสลิปทุกใบ');
     if (S.slips.some(x => !(parseFloat(x.amount) > 0))) return void ($('.err', f).textContent = 'กรุณาใส่ยอดฝากของสลิปทุกใบ');
+    const A = S.boot.accounts || [], acc = x => x.account || (A.length === 1 ? A[0].id : '');
+    if (A.length && S.slips.some(x => !acc(x))) return void ($('.err', f).textContent = 'กรุณาเลือกบัญชีที่ฝากเข้า');
     S.slipId = S.slipId || uid('S');
-    run(f, async () => { await flushFirst(); const d = await api('submitDay', { id: S.slipId, date: S.dayAt, note: f.note.value.trim(), slips: S.slips.map(x => ({ amount: +x.amount, fee: +x.fee || 0, photo: x.photo })) });
+    run(f, async () => { await flushFirst(); const d = await api('submitDay', { id: S.slipId, date: S.dayAt, note: f.note.value.trim(), slips: S.slips.map(x => ({ amount: +x.amount, fee: +x.fee || 0, photo: x.photo, account: acc(x) })) });
       S.boot.days = S.boot.days.filter(x => x.date !== d.date).concat(d); saveBoot(); S.slips = []; S.slipId = null; S.dayNote = ''; S.day = null; toast('ส่งยอดแล้ว'); render(); $('.main').scrollTop = 0; });
   }
 });
@@ -514,7 +574,7 @@ document.addEventListener('submit', e => {
 /* ---------- sign in ---------- */
 async function gotToken(tok) {
   S.token = tok; const h = $('#gmsg'); if (h) h.textContent = 'กำลังเข้าสู่ระบบ';
-  try { const b = await api('boot'); useBoot(b, true); S.tab = 'sell'; S.last = null; render(); toast('สวัสดี ' + b.user.name); flush(); }
+  try { const b = await api('boot'); useBoot(b, true); S.tab = b.user.admin && !b.user.van ? 'check' : 'sell'; S.last = null; render(); toast('สวัสดี ' + b.user.name); flush(); }
   catch (e) { S.token = null; if ($('#gmsg')) $('#gmsg').textContent = e.message; }
 }
 function gate(msg) {
@@ -528,7 +588,7 @@ function gate(msg) {
 }
 
 const ses = DEMO ? null : LS.get('ses'), kept = ses && ses.exp > Date.now() && LS.get('boot:' + ses.email);
-if (kept) { S.ses = ses; useBoot(kept, true); render(); flush().then(refresh); } else { if (ses && ses.exp <= Date.now()) { LS.del('boot:' + ses.email); LS.del('ses'); } gate(); }
+if (kept) { S.ses = ses; useBoot(kept, true); if (me().admin && !me().van) S.tab = 'check'; render(); flush().then(refresh); } else { if (ses && ses.exp <= Date.now()) { LS.del('boot:' + ses.email); LS.del('ses'); } gate(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me() && S.ses && !DEMO) flush().then(refresh); });
 if ('serviceWorker' in navigator && !DEMO && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 })();

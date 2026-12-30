@@ -138,3 +138,8 @@ dialog form,dialog .in-d{padding:22px 24px}
 @media(min-width:900px){.onlynarrow{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:900px){.two2{grid-template-columns:1fr 1fr}.two2>div:first-child{grid-column:auto;border-bottom:0}.two2>div:nth-child(2){border-left:1px solid var(--line)}}
+/* accounts and head office checks */
+.accs{border:0;margin:12px 0 0;padding:0}.accs legend{padding:0;font-weight:550;margin-bottom:6px}.accs label{display:flex;gap:12px;align-items:center;border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:8px;cursor:pointer}.accs label:has(:checked){border-color:var(--red);background:var(--tint)}.accs input{width:22px;height:22px;accent-color:var(--red);flex:none}
+.chk{margin-top:28px}.chk h3{font-size:17px;font-weight:600;margin-top:14px}.chk .list{margin-top:4px}.chk a:not(.btn){color:inherit}.chk details{border-bottom:1px solid var(--line)}.chk summary{padding:12px 4px;cursor:pointer}
+.shot[hidden],#tr[hidden]{display:none}
+.chk .item .btn{margin-top:0}
