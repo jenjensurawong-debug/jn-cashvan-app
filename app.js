@@ -190,7 +190,7 @@ function custList() {
     + (L.length > 80 ? `<li class="empty">แสดง 80 จาก ${L.length} ราย พิมพ์ชื่อเพื่อค้นหา</li>` : '');
 }
 // products that have a picture in img/p; the others show their name on the tile
-const PICS = { S01: 'img/p/S01.webp', S08: 'img/p/S08.webp', S12: 'img/p/S12.webp' };
+const PICS = { S01: 'img/p/S01.webp', S08: 'img/p/S08.webp', S12: 'img/p/S12.webp', S14: 'img/p/S14.webp', S19: 'img/p/S19.webp' };
 const pic = p => PICS[p.code] ? `<img src="${PICS[p.code]}" alt="" width="480" height="480">` : `<span class="nopic" aria-hidden="true">${esc(p.name.split(' ตรา ')[0])}</span>`;
 /** How a product can be sold: by the box when the box size or a box price is known, by the piece when it has a piece price or no box size. */
 const units = p => { const box = p.per > 1 || p.casePrice > 0; return [box && { u: 'case', t: 'กล่อง', price: p.casePrice, min: p.minCase || 0, per: p.per }, (p.piecePrice > 0 || !box) && { u: 'piece', t: p.piece, price: p.piecePrice, min: 0, per: 1 }].filter(Boolean); };
