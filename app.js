@@ -93,7 +93,7 @@ async function flush() {
       try {
         if (o.type === 'sale') {
           const r = await api('sale', o.p);
-          mergeBill(r.bill); if (r.customer) mergeCust(r.customer, o.view.custId); S.boot.stock = r.stock;
+          mergeBill(r.bill); if (r.customer) mergeCust(r.customer, o.view.custId); S.boot.stock = r.stock; if (r.trips) S.boot.trips = r.trips;
           if (S.last && S.last.bill === r.bill.bill) S.last = r.bill;
         } else await api('emailReceipt', o.bill, o.to);
         S.out.shift();
@@ -393,7 +393,7 @@ function billDialog(b) {
 }
 function voidDialog(b) {
   dialog(`<form>${head(me().admin ? 'ยกเลิกบิล' : 'ขอยกเลิกบิล')}<p>บิล ${esc(b.cust)} ยอด ${money(b.net)} บาท ${me().admin ? 'สินค้าจะกลับเข้าสต๊อกรถ' : 'ออฟฟิศจะโทรถามร้านก่อนอนุมัติ ระหว่างนี้บิลและเงินสดที่ต้องฝากยังเหมือนเดิม'}</p><label class="f">เหตุผล<input name="why" required maxlength="200"></label><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">${me().admin ? 'ยกเลิกบิล' : 'ส่งคำขอ'}</button></form>`, d => {
-    const f = $('form', d); f.onsubmit = e => { e.preventDefault(); run(f, async () => { const r = await api('voidSale', b.bill, f.why.value.trim()); mergeBill(r.bill); if (r.customer) mergeCust(r.customer); S.boot.stock = r.stock; saveBoot(); S.day = null; d.close(); toast(r.bill.status === OK ? 'ส่งคำขอแล้ว รอออฟฟิศอนุมัติ' : 'ยกเลิกบิลแล้ว'); render(); if (S.tab === 'check') loadChecks(); }); };
+    const f = $('form', d); f.onsubmit = e => { e.preventDefault(); run(f, async () => { const r = await api('voidSale', b.bill, f.why.value.trim()); mergeBill(r.bill); if (r.customer) mergeCust(r.customer); S.boot.stock = r.stock; if (r.trips) S.boot.trips = r.trips; saveBoot(); S.day = null; d.close(); toast(r.bill.status === OK ? 'ส่งคำขอแล้ว รอออฟฟิศอนุมัติ' : 'ยกเลิกบิลแล้ว'); render(); if (S.tab === 'check') loadChecks(); }); };
   });
 }
 
@@ -417,15 +417,28 @@ VIEW.mine = () => {
   const target = S.per === 'month' && goal ? `<div class="goal"><div class="row"><span class="grow">เป้าเดือนนี้ ${money(goal)} บาท</span><b class="num">${Math.floor(sum() / goal * 100)}%</b></div><div><i style="width:${Math.min(100, sum() / goal * 100)}%"></i></div></div>` : '';
   const part = (t, k) => { const X = G.filter(b => !!b.isNew === k); return `<div>${t}<b>${money(X.reduce((a, b) => a + b.net, 0))}</b><span class="mute small">${X.length} บิล</span></div>`; };
   const split = `<div class="figs two2 num">${part('ลูกค้าใหม่', true)}${part('ลูกค้าเก่า', false)}</div>`;
-  const R = S.boot.commission || {}, net = k => G.reduce((a, b) => a + (!!b.isNew === k ? b.net : 0), 0), has = v => typeof v === 'number';
-  const comm = has(R.isNew) && has(R.old)
-    ? `<div class="goal"><div class="row"><span class="grow">ค่าคอมของฉัน<br><span class="mute small">ใหม่ ${R.isNew}% + เก่า ${R.old}% จากยอดหลังหักส่วนลด</span></span><b class="num" id="comm">${money(Math.round(net(true) * R.isNew + net(false) * R.old) / 100)} บาท</b></div></div>`
-    : `<div class="goal"><div class="row"><span class="grow">ค่าคอมของฉัน</span><span class="mute" id="comm">ยังไม่ได้กำหนดอัตรา</span></div></div>`;
   const noSlip = bills().filter(b => needSlip(b) && !b.waiting);
   const slipNote = noSlip.length ? `<div class="note"><b>บิลโอนที่ต้องแนบสลิป ${noSlip.length} บิล</b>${noSlip.map(b => `<button class="waitrow" data-act="slip" data-v="${b.bill}"><span class="grow">${esc(b.cust)} <span class="num">${money(b.net)}</span></span><span>${b.slip === 'ไม่พบเงิน' ? 'ไม่พบเงิน ' : ''}${thDate(b.date, 1)}</span></button>`).join('')}</div>` : '';
-  return slipNote + send + salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${split}${comm}${target}${bars}
+  return tripCard() + slipNote + send + salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${split}${target}${bars}
     ${B.length ? `<ul class="list">${B.sort((a, b) => a.date + a.time < b.date + b.time ? 1 : -1).map(b => `<li><button data-act="bill" data-v="${b.bill}"><span class="grow"><b>${esc(b.cust)}</b> ${b.isNew ? '<span class="chip g">ลูกค้าใหม่</span>' : ''}<br><span class="mute small">${S.per === 'day' ? '' : thDate(b.date, 1) + ' '}${b.time} น. ${esc(b.lines.map(l => l.name + ' ' + money(l.qty) + ' ' + l.unit + (l.free ? ' แถม ' + money(l.free) : '')).join(', '))}</span></span>${b.toSend && b.status === OK ? '<span class="chip y">รอส่งของ</span>' : ''}${needSlip(b) ? `<span class="chip ${b.slip === 'ไม่พบเงิน' ? 'r' : 'y'}">${b.slip}</span>` : ''}${b.status === OK && b.cancel === 'รอตรวจ' ? '<span class="chip y">รออนุมัติยกเลิก</span>' : ''}${b.waiting && waiting().some(o => o.view.bill === b.bill) ? '<span class="chip y">รอส่ง</span>' : ''}<span class="chip ${b.status !== OK ? '' : b.pay === CREDIT ? 'r' : ''}">${b.status === OK ? b.pay : 'ยกเลิก'}</span><b class="num" ${b.status === OK ? '' : 'style="text-decoration:line-through"'}>${money(b.net)}</b></button></li>`).join('')}</ul>` : '<p class="empty">ยังไม่มีการขายในช่วงนี้</p>'}`;
 };
+/** The current selling trip with its commission, and the finished ones. The server works it out; unsent bills are not in it yet. */
+function tripCard() {
+  const u = me(); if (!u.van) return '';
+  const L = S.boot.trips || [], open = L.find(t => !t.to), done = L.filter(t => t.to), R = S.boot.commission || {}, has = typeof R.isNew === 'number' && typeof R.old === 'number';
+  const comm = t => typeof t.comm === 'number' ? money(t.comm) + ' บาท' : 'ยังไม่ได้กำหนดอัตรา', mon = m => m ? MON[m.slice(5) - 1] + ' ' + (+m.slice(0, 4) + 543) : '';
+  const n = waiting().length;
+  return `<section class="trip"><div class="row wrap"><span class="grow"><b>${open ? 'ทริปนี้ เริ่ม ' + thDate(open.from) : 'ยังไม่ได้เริ่มทริป'}</b><br><span class="mute small">${open ? `ลูกค้าใหม่ ${money(open.isNew)} ลูกค้าเก่า ${money(open.old)} บาท จาก ${open.bills} บิล${n ? ` (รอส่งอีก ${n} บิล)` : ''}` : 'กดเริ่มทริปวันที่ออกขาย ถ้าลืม ระบบเริ่มให้ตั้งแต่บิลแรก'}</span></span><button class="btn ${open ? 'alt' : ''} sm" data-act="${open ? 'tripend' : 'tripstart'}">${open ? 'จบทริป' : 'เริ่มทริป'}</button></div>
+    ${open ? `<div class="row" style="margin-top:8px"><span class="grow">ค่าคอมของทริปนี้${has ? `<br><span class="mute small">ใหม่ ${R.isNew}% เก่า ${R.old}% จากยอดหลังหักส่วนลด</span>` : ''}</span><b class="num" id="comm">${comm(open)}</b></div>` : ''}
+    ${done.length ? `<details><summary>ทริปที่จบแล้ว</summary>${done.map(t => `<div class="row" style="margin-top:8px"><span class="grow">${thDate(t.from, 1)} ถึง ${thDate(t.to)}<br><span class="mute small">ค่าคอมเดือน ${mon(t.month)} ยอด ${money(r2(t.isNew + t.old))} บาท</span></span><b class="num">${comm(t)}</b></div>`).join('')}</details>` : ''}</section>`;
+}
+function tripEndDialog() {
+  const t = (S.boot.trips || []).find(x => !x.to); if (!t) return;
+  const min = t.last || t.from;
+  dialog(`<form>${head('จบทริป')}<p>ทริปเริ่ม ${thDate(t.from)} ระบบจะสรุปค่าคอมจากบิลทั้งหมดของทริปนี้</p><label class="f">วันที่จบทริป<input name="to" type="date" min="${min}" max="${today()}" value="${today()}" required></label><p class="mute small" style="margin-top:6px">จบแล้วแก้เองไม่ได้ ถ้าใส่ผิดให้แจ้งออฟฟิศ</p><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">จบทริป</button></form>`, d => {
+    const f = $('form', d); f.onsubmit = e => { e.preventDefault(); run(f, async () => { await flushFirst(); S.boot.trips = await api('tripEnd', f.to.value); saveBoot(); d.close(); toast('จบทริปแล้ว'); render(); }); };
+  });
+}
 const salesHead = label => `<div class="row wrap"><h1 class="grow">ยอดขายของฉัน</h1><div class="seg" role="group" aria-label="ช่วงเวลา">${[['day', 'วัน'], ['week', 'สัปดาห์'], ['month', 'เดือน']].map(([k, t]) => `<button data-act="per" data-v="${k}" aria-pressed="${S.per === k}">${t}</button>`).join('')}</div></div>
   <div class="row" style="margin-top:14px"><button class="btn quiet sm" data-act="prev">ก่อนหน้า</button><b class="grow" style="text-align:center;font-weight:650">${label}</b><button class="btn quiet sm" data-act="nextp" ${period()[1] >= today() ? 'disabled' : ''}>ถัดไป</button></div>`;
 async function loadRange(f, t) { S.rangeBusy = true; S.rangeErr = ''; try { S.range = await api('history', f, t); } catch (e) { S.rangeErr = e.message; } if (S.tab === 'mine') render(); S.rangeBusy = false; }
@@ -539,6 +552,7 @@ const ACT = {
   money: v => decide('เงินเข้าแล้ว', chkText(chkItem('slips', v)) + '<br>ยืนยันว่าเห็นยอดนี้ในรายการเดินบัญชีแล้ว ไม่ใช่ดูจากสลิปอย่างเดียว', '', 'ยืนยันเงินเข้า', () => api('checkSlip', v, true, '')),
   nomoney: v => decide('ไม่พบเงิน', chkText(chkItem('slips', v)), 'หมายเหตุ', 'บันทึกว่าไม่พบเงิน', w => api('checkSlip', v, false, w)),
   count: () => { S.count = { id: uid('N') }; render(); }, nocount: () => { S.count = null; render(); }, damage: damageDialog,
+  tripend: tripEndDialog, tripstart: async () => { if (S.busy) return; S.busy = true; try { S.boot.trips = await api('tripStart'); saveBoot(); toast('เริ่มทริปแล้ว'); render(); } catch (e) { toast(e.message); } S.busy = false; },
   restock: async () => { if (S.busy) return; S.busy = true; render(); try { S.boot.stock = await api('refreshStock'); saveBoot(); toast('อัปเดตสต๊อกแล้ว'); } catch (e) { toast(e.message); } S.busy = false; if (me()) render(); },
   dayat: v => { S.dayAt = v || today(); S.day = null; S.slips = []; S.slipId = null; render(); }, dayretry: () => { S.day = null; S.dayErr = ''; render(); }, addslip: () => { S.slips.push({ amount: '', fee: '' }); render(); }, rmslip: v => { S.slips.splice(v, 1); render(); },
   sync: flush, problems, retry: v => { const [o] = S.bad.splice(v, 1); delete o.error; S.out.push(o); saveOut(); $('dialog').close(); flush(); }, dropbad: v => { S.bad.splice(v, 1); saveOut(); $('dialog').close(); paintNet(); }, logout

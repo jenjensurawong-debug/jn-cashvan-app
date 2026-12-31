@@ -92,6 +92,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--red);outline:2px soli
 .step input{width:70px;height:44px;text-align:center;border:1.5px solid #AEB7BD;border-radius:10px;font-weight:600}
 .step .deal{width:auto;height:auto;background:#fff;margin-left:auto;min-height:44px;padding:3px 10px;border-radius:10px;color:var(--deep);font-weight:550;font-size:15px;line-height:1.3;text-align:right;box-shadow:inset 0 0 0 1.5px var(--tint)}.deal>*{display:block}.deal small{font-size:13px;font-weight:450}
 .waitrow{display:flex;width:100%;gap:12px;min-height:44px;align-items:center;text-align:left;border-top:1px solid #8f520030;margin-top:6px}
+.trip{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 18px}.trip summary{cursor:pointer;padding:12px 0 4px;font-weight:600}
 .goal{margin:-2px 0 18px}.goal>div+div{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:6px}.goal i{display:block;height:100%;background:var(--red)}
 .sum{display:flex;justify-content:space-between;align-items:baseline;padding:10px 0 4px;font-weight:650}.sum .num{font-size:30px}
 .billbar{display:none}
