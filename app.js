@@ -353,6 +353,8 @@ function slipDialog(b) {
 function doneView() { const b = S.last; return `<div class="done"><div><h1>ขายสำเร็จ ${money(b.net)} บาท</h1><p class="mute">${esc(b.cust)} ชำระโดย${b.pay}${b.due ? ' ครบกำหนด ' + thDate(b.due) : ''}</p><div style="max-width:360px;margin-top:14px">${taxNote(b)}${slipBtn(b)}${shareBtns(b)}<button class="btn big full" style="margin-top:26px" data-act="next">ขายรายต่อไป</button></div></div><div id="rc"></div></div>`; }
 let logo; const loadLogo = () => logo || (logo = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = $('.rail img') ? $('.rail img').src : 'img/logo.png'; }));
 const shots = {};
+/** Closing text of a receipt, one entry per line typed in the settings tab. */
+const footLines = () => String(S.boot.company.footer || '').split('\n').map(x => x.trim()).filter(Boolean);
 async function drawReceipt(b) {
   const L = await loadLogo(); await Promise.all(['500 24px Anuphan', '700 24px Anuphan'].map(f => document.fonts.load(f, 'กขA1').catch(() => 0)));
   const W = 720, P = 48, co = S.boot.company, cv = document.createElement('canvas'), g = cv.getContext('2d');
@@ -367,7 +369,7 @@ async function drawReceipt(b) {
     y += 22; T(receiptTitle(b), W / 2, 32, 700, '#AE2820', 'center'); y += 46;
     [['เลขบิล', b.bill], ['วันที่', thDate(b.date) + ' ' + b.time + ' น.'], ['ลูกค้า', b.cust], ['พนักงานขาย', b.seller]].forEach(([k, v]) => { T(k, P, 22, 500, '#66727A'); g.font = '600 22px Anuphan'; wrap(v, W - P * 2 - 150).forEach(t => { T(t, W - P, 22, 600, 0, 'right'); y += 33; }); });
     y += 2; rule(); y += 38;
-    b.lines.forEach(l => { g.font = '600 24px Anuphan'; const n = wrap(l.name, W - P * 2 - 170); T(money(l.total), W - P, 24, 700, 0, 'right'); n.forEach(t => { T(t, P, 24, 600); y += 32; }); T(money(l.qty) + ' ' + l.unit + ' x ' + money(l.price) + (l.free ? '   แถม ' + money(l.free) + ' ' + l.unit : ''), P, 20, 500, '#66727A'); y += 40; });
+    b.lines.forEach(l => { g.font = '600 24px Anuphan'; const n = wrap(l.name, W - P * 2 - 170); T(money(l.total), W - P, 24, 700, 0, 'right'); n.forEach(t => { T(t, P, 24, 600); y += 32; }); T(money(l.qty) + ' ' + l.unit + ' × ' + money(l.price) + ' บาท' + (l.free ? '   แถม ' + money(l.free) + ' ' + l.unit : ''), P, 20, 500, '#66727A'); y += 40; });
     y -= 8; rule(); y += 40;
     if (b.disc) { T('รวม', P, 22); T(money(b.sub), W - P, 22, 500, 0, 'right'); y += 34; T('ส่วนลด', P, 22); T('-' + money(b.disc), W - P, 22, 500, 0, 'right'); y += 40; }
     y += 8; T('ยอดสุทธิ', P, 30, 700); T(money(b.net) + ' บาท', W - P, 38, 700, '#AE2820', 'right'); y += 44;
@@ -378,7 +380,7 @@ async function drawReceipt(b) {
     y += 6; rule(); y += 40; T(A.length ? 'โอนเข้าบัญชีในบิลนี้เท่านั้น' : b.pay === CASH ? 'บิลนี้ชำระเป็นเงินสด' : 'กรุณาถามเลขบัญชีจากออฟฟิศก่อนโอน', W / 2, 22, 700, '#AE2820', 'center'); y += 34;
     A.forEach(a => { g.font = '600 22px Anuphan'; wrap(accText(a), W - P * 2).forEach(t => { T(t, W / 2, 22, 600, 0, 'center'); y += 32; }); });
     g.font = '500 20px Anuphan'; wrap('ห้ามโอนเข้าบัญชีอื่นที่พนักงานแจ้งเอง' + (co.hotline ? ' หากพบ โทร ' + co.hotline : ''), W - P * 2).forEach(t => { T(t, W / 2, 20, 500, '#66727A', 'center'); y += 30; });
-    y += 20; if (co.footer) { T(co.footer, W / 2, 22, 500, 0, 'center'); y += 32; } if (b.tax) { T('บริษัทจะออกใบกำกับภาษีเต็มรูปแบบให้ภายหลัง', W / 2, 20, 600, 0, 'center'); y += 30; } T('เอกสารนี้ไม่ใช่ใบกำกับภาษี', W / 2, 18, 500, '#66727A', 'center');
+    y += 20; footLines().forEach(l => { g.font = '600 22px Anuphan'; wrap(l, W - P * 2).forEach(t => { T(t, W / 2, 22, 600, 0, 'center'); y += 32; }); }); if (b.tax) { T('บริษัทจะออกใบกำกับภาษีเต็มรูปแบบให้ภายหลัง', W / 2, 20, 600, 0, 'center'); y += 30; } T('เอกสารนี้ไม่ใช่ใบกำกับภาษี', W / 2, 18, 500, '#66727A', 'center');
     if (b.status !== OK && real) { g.save(); g.translate(W / 2, y / 2); g.rotate(-.4); g.font = '700 110px Anuphan'; g.globalAlpha = .22; g.fillStyle = '#AE2820'; g.textAlign = 'center'; g.fillText('ยกเลิก', 0, 0); g.restore(); }
     return y + 40;
   };
@@ -386,7 +388,7 @@ async function drawReceipt(b) {
   return new Promise(r => cv.toBlob(r, 'image/png'));
 }
 async function paintReceipt(b, el) {
-  const blob = await drawReceipt(b); shots[b.bill] = new File([blob], 'receipt-' + b.bill + '.png', { type: 'image/png' });
+  const blob = await drawReceipt(b); shots[b.bill] = new File([blob], 'ใบเสร็จ-' + b.bill + '.png', { type: 'image/png' });
   const rd = new FileReader(); rd.onload = () => { if (el.isConnected) el.innerHTML = `<img alt="ใบเสร็จ ${b.bill}" src="${rd.result}">`; }; rd.readAsDataURL(blob);
 }
 const findBill = id => (S.last && S.last.bill === id && S.last) || bills().concat(S.boot.credits, S.range ? S.range.bills : []).find(b => b.bill === id);
@@ -394,7 +396,7 @@ const lineText = t => window.open('https://line.me/R/share?text=' + encodeURICom
 async function share(b) {
   const f = shots[b.bill];
   if (f && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  lineText([S.boot.company.name, receiptTitle(b) + ' ' + b.bill, 'วันที่ ' + thDate(b.date), 'ลูกค้า ' + b.cust, ...b.lines.map(l => `- ${l.name} ${money(l.qty)} ${l.unit} = ${money(l.total)}${l.free ? ' (แถม ' + money(l.free) + ')' : ''}`), b.deliver && b.deliver !== b.date ? 'วันที่ส่งของ ' + thDate(b.deliver) : '', b.disc ? 'ส่วนลด ' + money(b.disc) : '', 'ยอดสุทธิ ' + money(b.net) + ' บาท (' + b.pay + ')', b.due ? 'ครบกำหนดชำระ ' + thDate(b.due) : '', ...payTo(b)].filter(Boolean).join('\n'));
+  lineText([S.boot.company.name, receiptTitle(b) + ' ' + b.bill, 'วันที่ ' + thDate(b.date), 'ลูกค้า ' + b.cust, ...b.lines.map(l => `- ${l.name} ${money(l.qty)} ${l.unit} = ${money(l.total)}${l.free ? ' (แถม ' + money(l.free) + ')' : ''}`), b.deliver && b.deliver !== b.date ? 'วันที่ส่งของ ' + thDate(b.deliver) : '', b.disc ? 'ส่วนลด ' + money(b.disc) : '', 'ยอดสุทธิ ' + money(b.net) + ' บาท (' + b.pay + ')', b.due ? 'ครบกำหนดชำระ ' + thDate(b.due) : '', ...payTo(b), ...footLines()].filter(Boolean).join('\n'));
 }
 /** Account lines for a text message about a bill that is not paid yet. */
 function payTo(b) { return b.pay === CREDIT ? ['โอนเข้าบัญชีนี้เท่านั้น', ...accounts((customers().find(x => x.id === b.custId) || {}).region).map(accText)].slice(0, (S.boot.accounts || []).length ? 9 : 0) : []; }
