@@ -365,7 +365,7 @@ async function drawReceipt(b) {
     if (real) { g.fillStyle = '#fff'; g.fillRect(0, 0, W, cv.height); g.fillStyle = '#D8392F'; g.fillRect(0, 0, W, 12); }
     if (L) { const w = 200, h = w * L.height / L.width; if (real) g.drawImage(L, (W - w) / 2, y, w, h); y += h + 38; }
     T(co.name || 'J&N International Co., Ltd.', W / 2, 24, 700, 0, 'center'); y += 34;
-    g.font = '500 20px Anuphan'; [...(co.address ? wrap(co.address, W - P * 2) : []), [co.phone && 'โทร ' + co.phone, co.tax && 'เลขผู้เสียภาษี ' + co.tax].filter(Boolean).join('  ')].filter(Boolean).forEach(t => { T(t, W / 2, 20, 500, '#66727A', 'center'); y += 29; });
+    g.font = '500 20px Anuphan'; [...String(co.address || '').split('\n').flatMap(t => wrap(t.trim(), W - P * 2)), [co.phone && 'โทร ' + co.phone, co.tax && 'เลขผู้เสียภาษี ' + co.tax].filter(Boolean).join('  ')].filter(Boolean).forEach(t => { T(t, W / 2, 20, 500, '#66727A', 'center'); y += 29; });
     y += 22; T(receiptTitle(b), W / 2, 32, 700, '#AE2820', 'center'); y += 46;
     [['เลขบิล', b.bill], ['วันที่', thDate(b.date) + ' ' + b.time + ' น.'], ['ลูกค้า', b.cust], ['พนักงานขาย', b.seller]].forEach(([k, v]) => { T(k, P, 22, 500, '#66727A'); g.font = '600 22px Anuphan'; wrap(v, W - P * 2 - 150).forEach(t => { T(t, W - P, 22, 600, 0, 'right'); y += 33; }); });
     y += 2; rule(); y += 38;
