@@ -134,10 +134,13 @@ const soon = () => credits().filter(b => diffDays(b.due, today()) <= 3);
 const missedDays = () => { const sent = new Set(S.boot.days.map(d => d.date)), m = {}; bills().forEach(b => { if (b.status === OK && b.pay === CASH && b.date < today() && !sent.has(b.date)) m[b.date] = 1; }); S.boot.history.pays.forEach(p => { if (p.how === CASH && p.date < today() && !sent.has(p.date)) m[p.date] = 1; }); return Object.keys(m).sort(); };
 
 /* ---------- receiving accounts: the server sends only those this person may use ---------- */
-const accounts = region => { const A = S.boot.accounts || [], m = A.filter(a => a.all || (a.regions || []).includes(region)); return m.length ? m : A; };
+/** For one shop's region. A bill with a full tax invoice (tax) may only be paid into a company account; the others list the region's own account first. */
+const accounts = (region, tax) => { const A = (S.boot.accounts || []).filter(a => !tax || a.co), m = A.filter(a => a.all || (a.regions || []).includes(region)); return (m.length || tax ? m : A).slice().sort((a, b) => !!a.co - !!b.co); };
+const billAccounts = b => accounts((customers().find(x => x.id === b.custId) || {}).region, b.tax);
 const account = id => (S.boot.accounts || []).find(a => a.id === id);
 const accText = a => [a.bank, a.no, a.name].filter(Boolean).join(' ');
-const accPick = (L, label) => !L.length ? '<div class="note r" style="margin:12px 0 0">ยังไม่มีบัญชีรับโอนของภาคนี้ กรุณาติดต่อออฟฟิศ</div>'
+const noAcc = tax => tax ? 'บิลที่ขอใบกำกับภาษีต้องโอนเข้าบัญชีบริษัท แต่ยังไม่มีบัญชีบริษัทในระบบ กรุณาติดต่อออฟฟิศ' : 'ยังไม่มีบัญชีรับโอนของภาคนี้ กรุณาติดต่อออฟฟิศ';
+const accPick = (L, label, tax) => !L.length ? `<div class="note r" style="margin:12px 0 0">${noAcc(tax)}</div>`
   : `<fieldset class="accs"><legend>${label}</legend>${L.map(a => `<label><input type="radio" name="acc" value="${esc(a.id)}" ${L.length === 1 ? 'checked' : ''}><span><b>${esc(a.id)}</b><br><span class="num">${esc(accText(a))}</span></span></label>`).join('')}</fieldset>`;
 const picked = f => { const x = f.querySelector('[name=acc]:checked'); return x ? x.value : ''; };
 /** Photo box inside a dialog; get() gives the picture. */
@@ -341,7 +344,7 @@ function checkoutDialog() {
       $('#net2', d).textContent = money(net());
       if (pay === CASH) { const n = net(), opts = [...new Set([n, Math.ceil(n / 100) * 100, Math.ceil(n / 500) * 500, Math.ceil(n / 1000) * 1000])].slice(0, 4);
         $('#how', d).innerHTML = `<label class="f">รับเงินมา (บาท)<input name="got" class="in money num" inputmode="decimal"></label><div class="quick">${opts.map(o => `<button type="button" class="num" data-got="${o}">${o === n ? 'พอดี' : money(o)}</button>`).join('')}</div><p id="chg" style="margin-top:8px;font-weight:650;font-size:20px;min-height:1.5em"></p>`;
-      } else $('#how', d).innerHTML = pay === CREDIT ? (days ? `<div class="note" style="margin:8px 0 0">เครดิต <b>${days} วัน</b> ตามที่ออฟฟิศอนุมัติ<br>ครบกำหนดชำระ <b>${thDate(addDays(today(), days))}</b></div>` : '<div class="note" style="margin:8px 0 0">ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อนเปิดบิล<button type="button" class="btn sm" data-again style="margin-top:8px">ออฟฟิศอนุมัติแล้ว ตรวจอีกครั้ง</button></div>') : accPick(accounts(c.region), 'ลูกค้าโอนเข้าบัญชีไหน') + '<p class="mute small" style="margin-top:8px">หลังบันทึก ให้แนบรูปสลิปโอนของบิลนี้</p>';
+      } else $('#how', d).innerHTML = pay === CREDIT ? (days ? `<div class="note" style="margin:8px 0 0">เครดิต <b>${days} วัน</b> ตามที่ออฟฟิศอนุมัติ<br>ครบกำหนดชำระ <b>${thDate(addDays(today(), days))}</b></div>` : '<div class="note" style="margin:8px 0 0">ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อนเปิดบิล<button type="button" class="btn sm" data-again style="margin-top:8px">ออฟฟิศอนุมัติแล้ว ตรวจอีกครั้ง</button></div>') : accPick(accounts(c.region, f.tax.checked), f.tax.checked ? 'ขอใบกำกับภาษี ต้องโอนเข้าบัญชีบริษัท' : 'ลูกค้าโอนเข้าบัญชีไหน', f.tax.checked) + '<p class="mute small" style="margin-top:8px">หลังบันทึก ให้แนบรูปสลิปโอนของบิลนี้</p>';
     };
     how();
     d.addEventListener('click', e => {
@@ -352,14 +355,14 @@ function checkoutDialog() {
       if (p && !p.disabled) { pay = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); how(); }
       if (g) { f.got.value = g.dataset.got; change(); }
     });
-    f.tax.onchange = () => { $('#taxbox', d).hidden = !f.tax.checked; if (f.tax.checked && !f.tname.value) f.tname.focus(); };
+    f.tax.onchange = () => { $('#taxbox', d).hidden = !f.tax.checked; if (pay === TRANSFER) how(); if (f.tax.checked && !f.tname.value) f.tname.focus(); };
     f.oninput = e => { if (e.target.name === 'disc') { const a = picked(f); how(); if (a && pay === TRANSFER) f.querySelectorAll('[name=acc]').forEach(x => { x.checked = x.value === a; }); } if (e.target.name === 'got') change(); };
     f.onsubmit = e => {
       e.preventDefault(); const er = $('.err', d), D = disc();
       if (D < 0 || D > sub) return void (er.textContent = 'ส่วนลดต้องไม่เกินยอดขาย');
       if (pay === CASH && f.got.value && parseFloat(f.got.value.replace(/,/g, '')) < net()) return void (er.textContent = 'เงินที่รับมาน้อยกว่ายอดสุทธิ');
       if (pay === CREDIT && !days) return void (er.textContent = 'ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อน');
-      if (pay === TRANSFER && !picked(f)) return void (er.textContent = accounts(c.region).length ? 'กรุณาเลือกบัญชีที่ลูกค้าโอนเข้า' : 'ยังไม่มีบัญชีรับโอนของภาคนี้ กรุณาติดต่อออฟฟิศ');
+      if (pay === TRANSFER && !picked(f)) return void (er.textContent = accounts(c.region, f.tax.checked).length ? 'กรุณาเลือกบัญชีที่ลูกค้าโอนเข้า' : noAcc(f.tax.checked));
       const tel = c.askPhone ? f.phone.value.replace(/\D/g, '').replace(/^66/, '0') : ''; if (c.askPhone && !/^0\d{8,9}$/.test(tel)) { er.textContent = 'กรุณาใส่เบอร์โทรของร้านให้ครบ'; return void f.phone.focus(); }
       if (later && !(f.deliver.value >= today())) return void (er.textContent = 'กรุณาเลือกวันที่ลูกค้ารับของ');
       const tax = f.tax.checked ? taxRead(f) : null, terr = tax && taxError(tax); if (terr) return void (er.textContent = terr);
@@ -423,7 +426,7 @@ async function drawReceipt(b) {
     T('ชำระโดย', P, 22); T(b.pay, W - P, 22, 600, 0, 'right'); y += 34;
     if (b.deliver && b.deliver !== b.date) { T('วันที่ส่งของ', P, 22); T(thDate(b.deliver), W - P, 22, 600, 0, 'right'); y += 34; }
     if (b.due) { T('ครบกำหนดชำระ', P, 22); T(thDate(b.due), W - P, 22, 600, 0, 'right'); y += 34; }
-    const A = b.pay === CREDIT ? accounts((customers().find(x => x.id === b.custId) || {}).region) : [account(b.account)].filter(Boolean);
+    const A = b.pay === CREDIT ? billAccounts(b) : [account(b.account)].filter(Boolean);
     y += 6; rule(); y += 40; T(A.length ? 'โอนเข้าบัญชีในบิลนี้เท่านั้น' : b.pay === CASH ? 'บิลนี้ชำระเป็นเงินสด' : 'กรุณาถามเลขบัญชีจากออฟฟิศก่อนโอน', W / 2, 22, 700, '#AE2820', 'center'); y += 34;
     A.forEach(a => { g.font = '600 22px Anuphan'; wrap(accText(a), W - P * 2).forEach(t => { T(t, W / 2, 22, 600, 0, 'center'); y += 32; }); });
     g.font = '500 20px Anuphan'; wrap('ห้ามโอนเข้าบัญชีอื่นที่พนักงานแจ้งเอง' + (co.hotline ? ' หากพบ กรุณาโทรแจ้งออฟฟิศ' : ''), W - P * 2).forEach(t => { T(t, W / 2, 20, 500, '#66727A', 'center'); y += 30; });
@@ -447,7 +450,7 @@ async function share(b) {
   lineText([S.boot.company.name, receiptTitle(b) + ' ' + b.bill, 'วันที่ ' + thDate(b.date), 'ลูกค้า ' + b.cust, ...b.lines.map(l => `- ${l.name} ${money(l.qty)} ${l.unit} = ${money(l.total)}${l.free ? ' (แถม ' + money(l.free) + ')' : ''}`), b.deliver && b.deliver !== b.date ? 'วันที่ส่งของ ' + thDate(b.deliver) : '', b.disc ? 'ส่วนลด ' + money(b.disc) : '', 'ยอดสุทธิ ' + money(b.net) + ' บาท (' + b.pay + ')', b.due ? 'ครบกำหนดชำระ ' + thDate(b.due) : '', ...payTo(b), ...footLines(), S.boot.company.phone ? 'โทร ' + S.boot.company.phone : ''].filter(Boolean).join('\n'));
 }
 /** Account lines for a text message about a bill that is not paid yet. */
-function payTo(b) { return b.pay === CREDIT ? ['โอนเข้าบัญชีนี้เท่านั้น', ...accounts((customers().find(x => x.id === b.custId) || {}).region).map(accText)].slice(0, (S.boot.accounts || []).length ? 9 : 0) : []; }
+function payTo(b) { const A = b.pay === CREDIT ? billAccounts(b) : []; return A.length ? ['โอนเข้าบัญชีนี้เท่านั้น', ...A.map(accText)] : []; }
 function saveImage(b) { const f = shots[b.bill]; if (!f) return toast('กำลังสร้างรูป กรุณาแตะอีกครั้ง'); const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
 function mailDialog(b) {
   const c = customers().find(x => x.id === b.custId);
@@ -520,7 +523,7 @@ VIEW.credit = () => {
 };
 function payDialog(b) {
   let how = CASH; const id = uid('P');
-  dialog(`<form>${head('รับชำระเครดิต')}<p>${esc(b.cust)} ค้าง <b class="num">${money(b.owed)}</b> บาท</p><label class="f">จำนวนเงินที่รับ (บาท)<input name="amt" class="in money num" inputmode="decimal" value="${b.owed}" required></label><div class="seg" style="margin-top:14px" role="group" aria-label="วิธีรับเงิน">${[CASH, TRANSFER].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}">${p}</button>`).join('')}</div><p class="mute small" style="margin-top:8px">เงินสดที่เก็บได้จะรวมในยอดที่ต้องฝากวันนี้</p><div id="tr" hidden>${accPick(accounts((customers().find(x => x.id === b.custId) || {}).region), 'ลูกค้าโอนเข้าบัญชีไหน')}${shotBox}</div><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:14px">บันทึกรับชำระ</button></form>`, d => {
+  dialog(`<form>${head('รับชำระเครดิต')}<p>${esc(b.cust)} ค้าง <b class="num">${money(b.owed)}</b> บาท</p><label class="f">จำนวนเงินที่รับ (บาท)<input name="amt" class="in money num" inputmode="decimal" value="${b.owed}" required></label><div class="seg" style="margin-top:14px" role="group" aria-label="วิธีรับเงิน">${[CASH, TRANSFER].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}">${p}</button>`).join('')}</div><p class="mute small" style="margin-top:8px">เงินสดที่เก็บได้จะรวมในยอดที่ต้องฝากวันนี้</p><div id="tr" hidden>${accPick(billAccounts(b), b.tax ? 'ขอใบกำกับภาษี ต้องโอนเข้าบัญชีบริษัท' : 'ลูกค้าโอนเข้าบัญชีไหน', b.tax)}${shotBox}</div><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:14px">บันทึกรับชำระ</button></form>`, d => {
     d.addEventListener('click', e => { const p = e.target.closest('[data-p]'); if (p) { how = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); $('#tr', d).hidden = how !== TRANSFER; } });
     const f = $('form', d), img = shotReady(d); f.onsubmit = e => { e.preventDefault(); if (how === TRANSFER && !picked(f)) return void ($('.err', f).textContent = 'กรุณาเลือกบัญชีที่ลูกค้าโอนเข้า'); if (how === TRANSFER && !img()) return void ($('.err', f).textContent = 'กรุณาแนบรูปสลิปโอน'); run(f, async () => { const amount = r2(parseFloat(f.amt.value.replace(/,/g, ''))); const r = await api('pay', { id, bill: b.bill, amount, how, ...(how === TRANSFER ? { photo: img(), account: picked(f) } : {}) }); S.boot.credits = r.credits; mergeBill(r.bill); if (!S.boot.history.pays.some(p => p.id === id)) S.boot.history.pays.push({ id, date: today(), bill: b.bill, cust: b.cust, amount, how }); saveBoot(); S.day = null; d.close(); toast('บันทึกรับชำระแล้ว'); render(); }); };
   });
