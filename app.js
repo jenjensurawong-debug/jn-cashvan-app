@@ -95,7 +95,8 @@ async function flush() {
           const r = await api('sale', o.p);
           mergeBill(r.bill); if (r.customer) mergeCust(r.customer, o.view.custId); S.boot.stock = r.stock; if (r.trips) S.boot.trips = r.trips;
           if (S.last && S.last.bill === r.bill.bill) S.last = r.bill;
-        } else await api('emailReceipt', o.bill, o.to);
+        } else if (o.type === 'clock') S.boot.clock = await api('clock', o.p);
+        else await api('emailReceipt', o.bill, o.to);
         S.out.shift();
       } catch (e) {
         if (e.code !== 'BAD') throw e;
@@ -164,6 +165,38 @@ function paintNet() {
   el.innerHTML = (S.bad.length ? `<button class="net wait" data-act="problems">ส่งไม่ผ่าน ${S.bad.length} รายการ</button> ` : '') + (n ? `<button class="net wait" data-act="sync">${S.syncing ? 'กำลังส่ง ' : 'รอส่ง '}${n} รายการ</button>` : S.online ? '<span class="net">บันทึกครบแล้ว</span>' : '<span class="net wait">ไม่มีอินเทอร์เน็ต ขายต่อได้</span>');
 }
 
+/* ---------- clock in, clock out, place ---------- */
+const C_IN = 'เข้างาน', C_OUT = 'ออกงาน';
+let fix = null;      // last place found on this tablet
+/** Where the tablet is now: { lat, lng, acc } or { err }. Asked only at clock in, clock out and while a bill is made. */
+const locate = () => new Promise(done => {
+  const ok = g => { fix = { g, at: Date.now() }; done(g); };
+  if (DEMO) return ok(DEMO.geo || { err: 'ตัวทดลอง' });
+  if (!navigator.geolocation) return done({ err: 'แท็บเล็ตไม่รองรับ' });
+  navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+    e => { if (e.code === 1) fix = null; done({ err: e.code === 1 ? 'ไม่ได้อนุญาตตำแหน่ง' : 'หาตำแหน่งไม่ได้' }); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+});
+let fixErr = ''; const findPlace = () => { if (me().van) locate().then(g => { fixErr = g.err || ''; }); };
+const placeNow = () => fix && Date.now() - fix.at < 5 * 6e4 ? fix.g : { err: fixErr || 'ยังหาตำแหน่งไม่เสร็จ' };
+/** Today's state: what the server knows plus taps that are still queued. */
+function clockNow() {
+  const c = S.boot.clock && S.boot.clock.date === today() ? { ...S.boot.clock } : { on: false, in: '', out: '' };
+  S.out.forEach(o => { if (o.type !== 'clock') return; const t = bkk(o.p.at); if (t.slice(0, 10) !== today()) return; if (o.p.kind === C_IN) { c.on = true; c.in = c.in || t.slice(11, 16); c.out = ''; } else { c.on = false; c.out = t.slice(11, 16); } });
+  return c;
+}
+function clockCard() {
+  const c = clockNow(), b = (k, t, cls) => `<button class="btn ${cls} sm" data-act="clock" data-v="${k}" ${S.clocking ? 'disabled' : ''}>${S.clocking ? 'กำลังหาตำแหน่ง' : t}</button>`;
+  return `<section class="trip"><div class="row wrap"><span class="grow"><b>${c.on ? `เข้างานแล้ว ${c.in} น.` : c.out ? `ออกงานแล้ว ${c.out} น.` : 'ยังไม่ได้ลงเวลาเข้างาน'}</b><br><span class="mute small">แอปบันทึกเวลาและตำแหน่งเฉพาะตอนเข้างาน ออกงาน และเปิดบิล</span></span>${c.on ? b(C_OUT, 'ออกงาน', 'alt') : b(C_IN, c.out ? 'เข้างานอีกครั้ง' : 'เข้างาน', c.out ? 'alt' : '')}</div></section>`;
+}
+async function clockTap(kind) {
+  if (S.clocking) return;
+  const who = me().email, at = Date.now(); S.clocking = true; render();
+  const geo = await locate(); S.clocking = false;
+  if (!me() || me().email !== who) return;
+  S.out.push({ type: 'clock', p: { id: uid('K'), kind, at, geo } }); saveOut(); render(); flush();
+  toast(geo.err ? 'บันทึกเวลาแล้ว แต่ไม่มีตำแหน่ง กรุณาเปิดตำแหน่งในแท็บเล็ต' : kind + 'แล้ว ' + bkk(at).slice(11, 16) + ' น.');
+}
+
 /* ---------- sell ---------- */
 const VIEW = {};
 VIEW.sell = () => {
@@ -173,7 +206,7 @@ VIEW.sell = () => {
 };
 function pickView() {
   const due = soon().length;
-  return `${due ? `<button class="note r" style="width:100%;text-align:left" data-act="tab" data-v="credit"><b>มีบิลเครดิต ${due} บิลที่ใกล้หรือเกินกำหนดชำระ</b><br>แตะเพื่อดูรายชื่อและเตือนลูกค้า</button>` : ''}
+  return clockCard() + `${due ? `<button class="note r" style="width:100%;text-align:left" data-act="tab" data-v="credit"><b>มีบิลเครดิต ${due} บิลที่ใกล้หรือเกินกำหนดชำระ</b><br>แตะเพื่อดูรายชื่อและเตือนลูกค้า</button>` : ''}
     <div class="row wrap" style="margin-bottom:14px"><h1 class="grow">ขายให้ลูกค้ารายไหน</h1><button class="btn alt" data-act="newcust">${icon('plus')}ลูกค้าใหม่</button></div>
     <div class="search">${icon('find')}<input class="in" id="find" type="search" placeholder="พิมพ์ชื่อร้านหรือเบอร์โทร" aria-label="ค้นหาลูกค้า" autocomplete="off" value="${esc(S.find)}"></div>
     <div class="seg kinds" role="group" aria-label="ประเภทลูกค้า">${[['', 'ทั้งหมด', customers().length], ['new', 'ลูกค้าใหม่', customers().filter(c => c.isNew || c.local).length], ['old', 'ลูกค้าเก่า', customers().filter(c => !c.isNew && !c.local).length]].map(([k, t, n]) => `<button data-act="kind" data-v="${k}" aria-pressed="${S.kind === k}">${t} <span class="num">${money(n)}</span></button>`).join('')}</div>
@@ -285,6 +318,7 @@ function taxDialog(b) {
 const taxNote = b => !b.tax || b.status !== OK ? '' : `<div class="note g" style="margin:0 0 10px">${b.tax.status === 'ออกแล้ว' ? 'ออกใบกำกับภาษีแล้ว เลขที่ ' + esc(b.tax.no) : 'รอออฟฟิศออกใบกำกับภาษีเต็มรูปแบบ'}<br>${esc(b.tax.name)}</div>`;
 
 function checkoutDialog() {
+  findPlace();
   const sub = total(), c = S.cust; let days = c.creditDays || 0; let pay = CASH, later = false;
   dialog(`<form>${head('รับชำระเงิน')}<div class="seg" role="group" aria-label="วิธีชำระ">${[CASH, TRANSFER, CREDIT].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}">${p}</button>`).join('')}</div>
     <div class="seg" role="group" aria-label="การส่งของ" style="margin-top:14px"><button type="button" data-l="" aria-pressed="true">รับของจากรถตอนนี้</button><button type="button" data-l="1" aria-pressed="false">ส่งจากโรงงานวันหลัง</button></div>
@@ -328,6 +362,7 @@ function saveSale(pay, discount, note, days, deliver, acc, tax) {
   const at = Date.now(), iso = bkk(at), c = S.cust, sub = total(), net = r2(sub - discount), date = iso.slice(0, 10);
   const bill = 'CV' + iso.slice(2, 10).replace(/-/g, '') + '-' + iso.slice(11, 19).replace(/:/g, '') + '-' + rnd(2);
   const p = { bill, at, pay, discount, note, lines: S.cart.map(l => ({ code: l.code, unit: l.unit, qty: l.qty, price: l.price, free: l.free || 0 })) };
+  p.geo = placeNow();
   if (deliver) p.deliver = deliver;
   if (acc) p.account = acc;
   if (tax) p.tax = tax;
@@ -533,10 +568,18 @@ VIEW.check = () => {
   return `<div class="narrow"><div class="row"><h1 class="grow">ตรวจสอบ</h1><button class="btn sm" data-act="credits">อนุมัติเครดิต</button><button class="btn quiet sm" data-act="recheck">${S.checkBusy ? 'กำลังโหลด' : 'อัปเดต'}</button></div>
     ${sec('คำขอยกเลิกบิล', C.voids.length, `<ul class="list">${C.voids.map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.cust)}</b> ${tel(x.phone)}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)} ${esc(x.pay)} เลขบิล ${esc(x.bill)}</span><br>เหตุผล: ${esc(x.why)}</span><b class="num">${money(x.amount)}</b><button class="btn alt sm" data-act="novoid" data-v="${esc(x.id)}">ไม่อนุมัติ</button><button class="btn sm" data-act="okvoid" data-v="${esc(x.id)}">อนุมัติ</button></div></li>`).join('')}</ul>`, 'ไม่มีคำขอ')}
     ${sec('เงินที่ต้องหาในบัญชีธนาคาร', C.slips.length, by(C.slips, x => x.account || 'ไม่ได้ระบุบัญชี').map(([a, L]) => `<h3>${esc(a)} <span class="mute num">${money(L.reduce((s, x) => s + x.amount, 0))} บาท</span></h3><ul class="list">${L.map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.cust || x.seller)}</b> ${x.missing ? '<span class="chip r">ไม่พบเงิน</span>' : ''}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.kind)} ${x.cust ? esc(x.seller) : ''} ${esc(x.ref)}</span>${x.note ? '<br><span class="small">' + esc(x.note) + '</span>' : ''}</span>${x.urls.length ? x.urls.map((u, i) => `<a class="btn quiet sm" href="${esc(u)}" target="_blank" rel="noopener">ดูสลิป${x.urls.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('') : '<span class="chip r">ยังไม่มีสลิป</span>'}<b class="num" style="min-width:80px;text-align:right">${money(x.amount)}</b>${x.missing ? '' : `<button class="btn alt sm" data-act="nomoney" data-v="${esc(x.id)}">ไม่พบเงิน</button>`}<button class="btn sm" data-act="money" data-v="${esc(x.id)}">เงินเข้าแล้ว</button></div></li>`).join('')}</ul>`).join(''), 'ตรวจครบแล้ว')}
+    ${clockView(C.clock)}
     ${sec('ใบกำกับภาษีที่ต้องออก', (C.taxes || []).length, `<ul class="list">${(C.taxes || []).map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.name || x.cust)}</b><br><span class="num">${esc(x.tax)}</span> ${esc(x.branch)}<br><span class="small">${esc(x.address)}</span><br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)} ร้าน ${esc(x.cust)} เลขบิล ${esc(x.id)}</span></span><b class="num">${money(x.amount)}</b><button class="btn sm" data-act="taxdone" data-v="${esc(x.id)}">ออกแล้ว</button></div></li>`).join('')}</ul>`, 'ไม่มีบิลที่รอใบกำกับภาษี')}
     ${sec('เรื่องที่ควรถาม', C.alerts.length, '<p class="mute small">เป็นเหตุผลให้ถาม ยังไม่ใช่หลักฐานว่าทำผิด</p>' + by(C.alerts, x => x.t).map(([t, L]) => `<details><summary><b>${esc(t)}</b> <span class="chip num">${L.length}</span></summary><ul class="list">${L.map(x => `<li><div class="item"><span class="grow">${esc(x.d)}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)}</span></span></div></li>`).join('')}</ul></details>`).join(''), 'ไม่มีเรื่องผิดปกติ')}
     ${sec('ร้านที่ควรโทรหา', C.calls.length, `<ul class="list">${C.calls.map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.name)}</b> <span class="chip ${x.why === 'ร้านใหม่' ? 'g' : ''}">${esc(x.why)}</span><br>${tel(x.phone)}${x.typed ? ' <span class="mute small">เบอร์ที่พนักงานใส่เอง</span>' : ''}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)} ${esc(x.pay)}${x.owed ? ' ค้าง ' + money(x.owed) : ''}</span></span><b class="num">${money(x.amount)}</b></div></li>`).join('')}</ul>`, 'ยังไม่มีร้านให้โทร')}</div>`;
 };
+/** One day of clock times and places, seller by seller. */
+function clockView(K) {
+  if (!K) return '';
+  const nav = (v, t, off) => `<button class="btn quiet sm" data-act="clockday" data-v="${v}" ${off ? 'disabled' : ''}>${t}</button>`;
+  return `<section class="chk"><h2>ลงเวลาและตำแหน่ง</h2><div class="row wrap" style="margin:8px 0">${nav(-1, 'วันก่อน')}<b>${thDate(K.date)}</b>${nav(1, 'วันถัดไป', K.date >= today())}</div>
+    ${K.people.length ? K.people.map(u => `<details><summary><b>${esc(u.seller)}</b> <span class="chip ${u.in ? 'g' : 'y'}">${u.in ? 'เข้า ' + u.in + ' น.' : 'ยังไม่ลงเวลาเข้างาน'}</span>${u.out ? ` <span class="chip">ออก ${u.out} น.</span>` : ''} <span class="mute small">${u.bills} บิล</span></summary>${u.items.length ? `<ul class="list">${u.items.map(x => `<li><div class="item"><span class="grow"><b class="num">${x.time}</b> ${esc(x.kind)}${x.cust ? ' ' + esc(x.cust) : ''}${x.note ? '<br><span class="small" style="color:var(--deep)">' + esc(x.note) + '</span>' : ''}${x.url ? `<br><span class="mute small">คลาดเคลื่อนได้ ${money(x.acc)} เมตร</span>` : ''}</span>${x.url ? `<a class="btn quiet sm" href="${esc(x.url)}" target="_blank" rel="noopener">ดูแผนที่</a>` : ''}</div></li>`).join('')}</ul>` : '<p class="mute">ไม่มีรายการในวันนี้</p>'}</details>`).join('') : '<p class="mute">ยังไม่มีพนักงานที่ผูกกับรถ</p>'}</section>`;
+}
 async function loadChecks() { S.checkBusy = true; S.checkErr = ''; try { S.checks = await api('checks'); } catch (e) { S.checkErr = e.message; S.checks = null; } S.checkBusy = false; if (S.tab === 'check' && me() && !$('dialog[open]')) render(); }
 /** A decision on one item. The reason is asked for only where the server needs one. */
 function decide(title, text, label, button, fn) {
@@ -563,7 +606,7 @@ function creditDialog() {
 
 /* ---------- problems, sign-out ---------- */
 function problems() {
-  dialog(`<div class="in-d">${head('รายการที่ส่งไม่ผ่าน')}<p>รายการเหล่านี้ยังไม่เข้าระบบ แก้สาเหตุแล้วกดส่งใหม่ หรือแจ้งผู้ดูแล</p><ul class="list">${S.bad.map((o, i) => `<li><div class="item wrap"><span class="grow"><b>${o.type === 'sale' ? esc(o.view.cust) + ' ' + money(o.view.net) + ' บาท' : 'อีเมลใบเสร็จถึง ' + esc(o.to)}</b><br><span class="small" style="color:var(--deep)">${esc(o.error)}</span></span>${o.type === 'email' ? `<button class="btn quiet sm" data-act="dropbad" data-v="${i}">ลบ</button>` : ''}<button class="btn sm" data-act="retry" data-v="${i}">ส่งใหม่</button></div></li>`).join('')}</ul></div>`);
+  dialog(`<div class="in-d">${head('รายการที่ส่งไม่ผ่าน')}<p>รายการเหล่านี้ยังไม่เข้าระบบ แก้สาเหตุแล้วกดส่งใหม่ หรือแจ้งผู้ดูแล</p><ul class="list">${S.bad.map((o, i) => `<li><div class="item wrap"><span class="grow"><b>${o.type === 'sale' ? esc(o.view.cust) + ' ' + money(o.view.net) + ' บาท' : o.type === 'clock' ? 'ลงเวลา' + esc(o.p.kind) : 'อีเมลใบเสร็จถึง ' + esc(o.to)}</b><br><span class="small" style="color:var(--deep)">${esc(o.error)}</span></span>${o.type === 'email' ? `<button class="btn quiet sm" data-act="dropbad" data-v="${i}">ลบ</button>` : ''}<button class="btn sm" data-act="retry" data-v="${i}">ส่งใหม่</button></div></li>`).join('')}</ul></div>`);
 }
 async function logout() {
   if (S.out.length) { toast('กำลังส่งข้อมูลที่ค้างอยู่'); await flush(); }
@@ -575,7 +618,7 @@ async function logout() {
 /* ---------- events ---------- */
 const ACT = {
   tab: v => { S.tab = v; S.last = null; S.open = false; S.count = null; if (v === 'mine') S.at = today(); if (v === 'day') { S.day = null; } if (v === 'check') { S.checks = null; S.checkErr = ''; } render(); $('.main').scrollTop = 0; },
-  cust: v => { S.cust = customers().find(c => c.id === v); S.find = ''; render(); }, nocust: () => { S.cust = null; S.open = false; render(); }, newcust: newCustDialog,
+  cust: v => { findPlace(); S.cust = customers().find(c => c.id === v); S.find = ''; render(); }, nocust: () => { S.cust = null; S.open = false; render(); }, newcust: newCustDialog,
   add: v => itemDialog(v),
   inc: v => { S.cart[v].qty++; render(); }, dec: v => { if (--S.cart[v].qty < 1) S.cart.splice(v, 1); if (!S.cart.length) S.open = false; render(); },
   openbill: () => { S.open = true; render(); }, closebill: () => { S.open = false; render(); }, checkout: checkoutDialog, deal: v => itemDialog(S.cart[v].code, S.cart[v].unit),
@@ -592,6 +635,7 @@ const ACT = {
   count: () => { S.count = { id: uid('N') }; render(); }, nocount: () => { S.count = null; render(); }, damage: damageDialog,
   tax: v => taxDialog(findBill(v)), credits: creditDialog,
   taxdone: v => { const x = chkItem('taxes', v); decide('ออกใบกำกับภาษีแล้ว', `${esc(x.name)} ยอด <b class="num">${money(x.amount)}</b> บาท`, 'เลขที่ใบกำกับภาษี', 'บันทึก', no => api('taxDone', v, no)); },
+  clock: clockTap, clockday: async v => { const D = addDays(S.checks.clock.date, +v); if (D > today() || S.busy) return; S.busy = true; try { const c = await api('clockDay', D); if (S.checks) S.checks.clock = c; } catch (e) { toast(e.message); } S.busy = false; if (S.tab === 'check' && me()) render(); },
   tripend: tripEndDialog, tripstart: async () => { if (S.busy) return; S.busy = true; try { S.boot.trips = await api('tripStart'); saveBoot(); toast('เริ่มทริปแล้ว'); render(); } catch (e) { toast(e.message); } S.busy = false; },
   restock: async () => { if (S.busy) return; S.busy = true; render(); try { S.boot.stock = await api('refreshStock'); saveBoot(); toast('อัปเดตสต๊อกแล้ว'); } catch (e) { toast(e.message); } S.busy = false; if (me()) render(); },
   dayat: v => { S.dayAt = v || today(); S.day = null; S.slips = []; S.slipId = null; render(); }, dayretry: () => { S.day = null; S.dayErr = ''; render(); }, addslip: () => { S.slips.push({ amount: '', fee: '' }); render(); }, rmslip: v => { S.slips.splice(v, 1); render(); },
