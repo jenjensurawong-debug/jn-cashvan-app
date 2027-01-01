@@ -355,8 +355,9 @@ let logo; const loadLogo = () => logo || (logo = new Promise(r => { const i = ne
 const shots = {};
 /** Closing text of a receipt, one entry per line typed in the settings tab. */
 const footLines = () => String(S.boot.company.footer || '').split('\n').map(x => x.trim()).filter(Boolean);
+let group; const loadGroup = () => group || (group = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = window.CV_GROUP || 'img/group.webp'; }));
 async function drawReceipt(b) {
-  const L = await loadLogo(); await Promise.all(['500 24px Anuphan', '700 24px Anuphan'].map(f => document.fonts.load(f, 'กขA1').catch(() => 0)));
+  const L = await loadLogo(), G = await loadGroup(); await Promise.all(['500 24px Anuphan', '700 24px Anuphan'].map(f => document.fonts.load(f, 'กขA1').catch(() => 0)));
   const W = 720, P = 48, co = S.boot.company, cv = document.createElement('canvas'), g = cv.getContext('2d');
   const wrap = (t, w) => { const out = []; let cur = ''; const seg = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter('th', { granularity: 'word' }).segment(t)].map(x => x.segment) : [...t]; seg.forEach(s => { if (cur && g.measureText(cur + s).width > w) { out.push(cur); cur = s.trimStart(); } else cur += s; }); if (cur) out.push(cur); return out; };
   const paint = real => {
@@ -381,6 +382,7 @@ async function drawReceipt(b) {
     A.forEach(a => { g.font = '600 22px Anuphan'; wrap(accText(a), W - P * 2).forEach(t => { T(t, W / 2, 22, 600, 0, 'center'); y += 32; }); });
     g.font = '500 20px Anuphan'; wrap('ห้ามโอนเข้าบัญชีอื่นที่พนักงานแจ้งเอง' + (co.hotline ? ' หากพบ กรุณาโทรแจ้งออฟฟิศ' : ''), W - P * 2).forEach(t => { T(t, W / 2, 20, 500, '#66727A', 'center'); y += 30; });
     y += 20; footLines().forEach(l => { g.font = '600 22px Anuphan'; wrap(l, W - P * 2).forEach(t => { T(t, W / 2, 22, 600, 0, 'center'); y += 32; }); }); if (b.tax) { T('บริษัทจะออกใบกำกับภาษีเต็มรูปแบบให้ภายหลัง', W / 2, 20, 600, 0, 'center'); y += 30; } T('เอกสารนี้ไม่ใช่ใบกำกับภาษี', W / 2, 18, 500, '#66727A', 'center');
+    if (G) { const w = 440, h = w * G.height / G.width; y += 30; if (real) g.drawImage(G, (W - w) / 2, y, w, h); y += h; }
     if (b.status !== OK && real) { g.save(); g.translate(W / 2, y / 2); g.rotate(-.4); g.font = '700 110px Anuphan'; g.globalAlpha = .22; g.fillStyle = '#AE2820'; g.textAlign = 'center'; g.fillText('ยกเลิก', 0, 0); g.restore(); }
     return y + 40;
   };
