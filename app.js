@@ -324,6 +324,7 @@ function checkoutDialog() {
     <div class="seg" role="group" aria-label="การส่งของ" style="margin-top:14px"><button type="button" data-l="" aria-pressed="true">รับของจากรถตอนนี้</button><button type="button" data-l="1" aria-pressed="false">ส่งจากโรงงานวันหลัง</button></div>
     <div id="ldate" hidden><label class="f">วันที่ลูกค้ารับของ<input name="deliver" type="date" min="${today()}" max="${addDays(today(), 180)}"></label><p class="mute small" style="margin-top:4px">บิลนี้จะไม่ตัดสต๊อกบนรถ</p></div>
     <label class="tick"><input type="checkbox" name="tax"><span><b>บริษัทออกใบกำกับภาษี</b><br><span class="mute small">ลูกค้าขอใบกำกับภาษีเต็มรูปแบบ</span></span></label><div id="taxbox" hidden>${taxFields(c.tax)}</div>
+    ${c.askPhone ? '<label class="f">เบอร์โทรของร้านนี้ (ขอจากลูกค้าใหม่)<input name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="off"></label><p class="mute small" style="margin-top:4px">เบอร์ที่มีอยู่ซ้ำกับร้านอื่น กรุณาถามลูกค้าแล้วพิมพ์ใหม่</p>' : ''}
     <div class="two"><label class="f">ส่วนลด (บาท)<input name="disc" class="num" inputmode="decimal" placeholder="0"></label><label class="f">หมายเหตุ (ไม่บังคับ)<input name="note" maxlength="200"></label></div>
     <div class="sum" style="margin-top:14px"><span>ยอดสุทธิ</span><span class="num" id="net2"></span></div><div id="how"></div><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:14px">บันทึกการขาย</button></form>`, d => {
     const f = $('form', d), disc = () => r2(parseFloat(f.disc.value.replace(/,/g, '')) || 0), net = () => r2(sub - disc());
@@ -351,14 +352,15 @@ function checkoutDialog() {
       if (pay === CASH && f.got.value && parseFloat(f.got.value.replace(/,/g, '')) < net()) return void (er.textContent = 'เงินที่รับมาน้อยกว่ายอดสุทธิ');
       if (pay === CREDIT && !days) return void (er.textContent = 'ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อน');
       if (pay === TRANSFER && !picked(f)) return void (er.textContent = accounts(c.region).length ? 'กรุณาเลือกบัญชีที่ลูกค้าโอนเข้า' : 'ยังไม่มีบัญชีรับโอนของภาคนี้ กรุณาติดต่อออฟฟิศ');
+      const tel = c.askPhone ? f.phone.value.replace(/\D/g, '').replace(/^66/, '0') : ''; if (c.askPhone && !/^0\d{8,9}$/.test(tel)) { er.textContent = 'กรุณาใส่เบอร์โทรของร้านให้ครบ'; return void f.phone.focus(); }
       if (later && !(f.deliver.value >= today())) return void (er.textContent = 'กรุณาเลือกวันที่ลูกค้ารับของ');
       const tax = f.tax.checked ? taxRead(f) : null, terr = tax && taxError(tax); if (terr) return void (er.textContent = terr);
-      if (saveSale(pay, D, f.note.value.trim(), days, later ? f.deliver.value : '', pay === TRANSFER ? picked(f) : '', tax)) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
+      if (saveSale(pay, D, f.note.value.trim(), days, later ? f.deliver.value : '', pay === TRANSFER ? picked(f) : '', tax, tel)) { d.close(); render(); } else er.textContent = 'พื้นที่ในแท็บเล็ตเต็ม กรุณาต่ออินเทอร์เน็ตแล้วลองอีกครั้ง';
     };
   });
 }
 
-function saveSale(pay, discount, note, days, deliver, acc, tax) {
+function saveSale(pay, discount, note, days, deliver, acc, tax, tel) {
   const at = Date.now(), iso = bkk(at), c = S.cust, sub = total(), net = r2(sub - discount), date = iso.slice(0, 10);
   const bill = 'CV' + iso.slice(2, 10).replace(/-/g, '') + '-' + iso.slice(11, 19).replace(/:/g, '') + '-' + rnd(2);
   const p = { bill, at, pay, discount, note, lines: S.cart.map(l => ({ code: l.code, unit: l.unit, qty: l.qty, price: l.price, free: l.free || 0 })) };
@@ -366,6 +368,7 @@ function saveSale(pay, discount, note, days, deliver, acc, tax) {
   if (deliver) p.deliver = deliver;
   if (acc) p.account = acc;
   if (tax) p.tax = tax;
+  if (tel) p.phone = tel;
   if (c.local) p.newCust = { id: c.id, name: c.name, contact: c.contact, phone: c.phone, email: c.email, address: c.address, province: c.province, region: c.region }; else p.custId = c.id;
   const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!(c.local || c.isNew), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : '', paid: pay === CREDIT ? 0 : net, owed: pay === CREDIT ? net : 0, status: OK, note, deliver: deliver || date, toSend: !!deliver, waiting: true, tax: tax ? { ...tax, status: 'รอออก', no: '' } : null, account: acc || '', slip: pay === TRANSFER ? 'ยังไม่มีสลิป' : '', cancel: '',
     lines: S.cart.map(l => ({ name: l.name, unit: l.unitName, qty: l.qty, price: l.price, total: r2(l.qty * l.price), free: l.free || 0, pieces: deliver ? 0 : (l.qty + (l.free || 0)) * l.per })) };
