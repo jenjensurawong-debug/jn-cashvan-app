@@ -150,7 +150,8 @@ const wrongHow = b => b.pay === CASH ? 'บิลนี้รับเป็น�
 const WRONG_DO = 'ใบกำกับภาษีต้องโอนเข้าบัญชีบริษัทเท่านั้น กรุณาโทรหาออฟฟิศ อย่าให้ลูกค้าโอนซ้ำก่อนออฟฟิศยืนยัน';
 const picked = f => { const x = f.querySelector('[name=acc]:checked'); return x ? x.value : ''; };
 /** Photo box inside a dialog; get() gives the picture. */
-const shotBox = '<label class="shot" style="margin-top:12px"><span>' + icon('cam').replace('<svg', '<svg width="34" height="34"') + '<br>ถ่ายหรือเลือกรูปสลิป</span><input type="file" accept="image/*"></label>';
+const SHOT_TIP = '<p class="mute small" style="margin-top:8px">ถ่ายสลิปทีละ 1 ใบต่อ 1 รูป วางให้เรียบ ถ่ายใกล้ ๆ ให้เห็นเวลาและเลขอ้างอิงชัด</p>';
+const shotBox = '<label class="shot" style="margin-top:12px"><span>' + icon('cam').replace('<svg', '<svg width="34" height="34"') + '<br>ถ่ายหรือเลือกรูปสลิป</span><input type="file" accept="image/*"></label>' + SHOT_TIP;
 function shotReady(d) { let img = ''; d.addEventListener('change', async e => { if (e.target.type !== 'file' || !e.target.files[0]) return; const box = e.target.closest('.shot'); try { img = await shrink(e.target.files[0]); let i = $('img', box); if (!i) { i = new Image(); i.alt = 'สลิปที่เลือก'; $('span', box).replaceWith(i); } i.src = img; } catch (er) { toast(er.message); } }); return () => img; }
 
 /* ---------- frame ---------- */
@@ -573,7 +574,7 @@ VIEW.day = () => {
     <table class="num" style="margin-top:10px"><tr><td>ขายเงินสด</td><td class="right">${money(t.cash)}</td></tr><tr><td>เก็บเงินเครดิตเป็นเงินสด</td><td class="right">${money(t.collected)}</td></tr><tr class="tot"><td>เงินสดที่ต้องฝาก</td><td class="right" style="font-size:28px;color:var(--deep)">${money(t.due)}</td></tr></table>
     <p class="mute small">ยอดขายทั้งวัน ${money(t.total)} บาท จาก ${t.bills} บิล (โอน ${money(t.transfer)} เครดิต ${money(t.credit)})</p>
     ${S.slips.map((x, i) => `<div class="slipcard"><label class="shot">${x.photo ? `<img src="${x.photo}" alt="สลิปใบที่ ${i + 1}">` : `<span>${icon('cam').replace('<svg', '<svg width="34" height="34"')}<br>ถ่ายหรือเลือกรูปสลิป</span>`}<input type="file" accept="image/*" data-shot="${i}"></label><div><div class="row"><b class="grow">สลิปใบที่ ${i + 1}</b><button class="btn quiet sm" data-act="rmslip" data-v="${i}">ลบ</button></div><label class="f" style="margin-top:6px">ยอดฝาก (บาท)<input class="num" inputmode="decimal" data-sl="amount" data-i="${i}" value="${esc(x.amount)}"></label><label class="f">ค่าธรรมเนียม (บาท)<input class="num" inputmode="decimal" data-sl="fee" data-i="${i}" value="${esc(x.fee)}"></label>${depositAccounts().length ? `<label class="f">ฝากเข้าบัญชี<select data-sa="${i}"><option value="">เลือกบัญชี</option>${depositAccounts().map(a => `<option value="${esc(a.id)}" ${x.account === a.id || depositAccounts().length === 1 ? 'selected' : ''}>${esc(a.id)}</option>`).join('')}</select></label>` : ''}</div></div>`).join('')}
-    <button class="btn alt full" style="margin-top:14px" data-act="addslip">${icon('plus')}เพิ่มสลิปฝากเงิน</button>
+    ${SHOT_TIP}<button class="btn alt full" style="margin-top:14px" data-act="addslip">${icon('plus')}เพิ่มสลิปฝากเงิน</button>
     ${S.slips.length ? `<div class="sum" style="margin-top:10px"><span id="daysum">${daySum(t, s, sum)}</span></div>` : ''}
     <form id="dform"><label class="f">หมายเหตุ (ไม่บังคับ)<input name="note" maxlength="300" value="${esc(S.dayNote || '')}"></label><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px" ${S.slips.length || (!s && !t.due) ? '' : 'disabled'}>${s ? 'ส่งสลิปเพิ่ม' : 'ส่งยอด'}</button></form>`}</div>`;
 };
