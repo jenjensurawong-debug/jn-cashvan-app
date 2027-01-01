@@ -143,7 +143,11 @@ const account = id => (S.boot.accounts || []).find(a => a.id === id);
 const accText = a => [a.bank, a.no, a.name].filter(Boolean).join(' ');
 const noAcc = tax => tax ? 'บิลที่ขอใบกำกับภาษีต้องโอนเข้าบัญชีบริษัท แต่ยังไม่มีบัญชีบริษัทในระบบ กรุณาติดต่อออฟฟิศ' : 'ยังไม่มีบัญชีรับโอนของภาคนี้ กรุณาติดต่อออฟฟิศ';
 const accPick = (L, label, tax) => !L.length ? `<div class="note r" style="margin:12px 0 0">${noAcc(tax)}</div>`
-  : `<fieldset class="accs"><legend>${label}</legend>${L.map(a => `<label><input type="radio" name="acc" value="${esc(a.id)}" ${L.length === 1 ? 'checked' : ''}><span><b>${esc(a.id)}</b><br><span class="num">${esc(accText(a))}</span></span></label>`).join('')}</fieldset>`;
+  : `<fieldset class="accs"><legend>${label}</legend>${L.map(a => `<label><input type="radio" name="acc" value="${esc(a.id)}" ${L.length === 1 ? 'checked' : ''}><span><b>${esc(a.id)}</b><br><span class="num">${esc(accText(a))}</span></span></label>`).join('')}</fieldset>${tax ? '<div class="note" style="margin:10px 0 0"><b>ดูสลิปก่อนบันทึก</b> ชื่อบัญชีผู้รับต้องเป็นชื่อบริษัท ถ้าลูกค้าโอนเข้าบัญชีภาคไปแล้ว กรุณาโทรหาออฟฟิศทันที</div>' : ''}`;
+/** Paid in cash or into a regional account although the customer wants a full tax invoice (asked for after the sale). */
+const paidWrong = b => b.status === OK && (b.pay === CASH || (b.pay === TRANSFER && !!account(b.account) && !account(b.account).co));
+const wrongHow = b => b.pay === CASH ? 'บิลนี้รับเป็นเงินสด' : 'บิลนี้โอนเข้าบัญชี ' + esc(b.account);
+const WRONG_DO = 'ใบกำกับภาษีต้องโอนเข้าบัญชีบริษัทเท่านั้น กรุณาโทรหาออฟฟิศ อย่าให้ลูกค้าโอนซ้ำก่อนออฟฟิศยืนยัน';
 const picked = f => { const x = f.querySelector('[name=acc]:checked'); return x ? x.value : ''; };
 /** Photo box inside a dialog; get() gives the picture. */
 const shotBox = '<label class="shot" style="margin-top:12px"><span>' + icon('cam').replace('<svg', '<svg width="34" height="34"') + '<br>ถ่ายหรือเลือกรูปสลิป</span><input type="file" accept="image/*"></label>';
@@ -324,11 +328,11 @@ const taxRead = f => ({ name: f.tname.value.trim(), id: f.tid.value.replace(/\D/
 const taxError = t => !t.name ? 'กรุณาใส่ชื่อผู้ซื้อในใบกำกับภาษี' : t.id.length !== 13 ? 'เลขผู้เสียภาษีต้องมี 13 หลัก' : !t.address ? 'กรุณาใส่ที่อยู่ในใบกำกับภาษี' : '';
 function taxDialog(b) {
   const c = customers().find(x => x.id === b.custId) || {};
-  dialog(`<form>${head('บริษัทออกใบกำกับภาษี')}<p>${esc(b.cust)} ยอด <b class="num">${money(b.net)}</b> บาท ออฟฟิศจะออกใบกำกับภาษีเต็มรูปแบบให้ตามข้อมูลนี้</p>${taxFields(b.tax || c.tax)}<p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">ส่งให้ออฟฟิศ</button></form>`, d => {
+  dialog(`<form>${head('บริษัทออกใบกำกับภาษี')}<p>${esc(b.cust)} ยอด <b class="num">${money(b.net)}</b> บาท ออฟฟิศจะออกใบกำกับภาษีเต็มรูปแบบให้ตามข้อมูลนี้</p>${paidWrong(b) ? `<div class="note r" style="margin:10px 0 0"><b>${wrongHow(b)}</b><br>${WRONG_DO}</div>` : ''}${taxFields(b.tax || c.tax)}<p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">ส่งให้ออฟฟิศ</button></form>`, d => {
     const f = $('form', d); f.onsubmit = e => { e.preventDefault(); const t = taxRead(f), er = taxError(t); if (er) return void ($('.err', f).textContent = er); run(f, async () => { await flushFirst(); const r = await api('addTax', b.bill, t); mergeBill(r.bill); if (r.customer) mergeCust(r.customer); if (S.last && S.last.bill === b.bill) S.last = r.bill; saveBoot(); d.close(); toast('ส่งข้อมูลให้ออฟฟิศแล้ว'); render(); }); };
   });
 }
-const taxNote = b => !b.tax || b.status !== OK ? '' : `<div class="note g" style="margin:0 0 10px">${b.tax.status === 'ออกแล้ว' ? 'ออกใบกำกับภาษีแล้ว เลขที่ ' + esc(b.tax.no) : 'รอออฟฟิศออกใบกำกับภาษีเต็มรูปแบบ'}<br>${esc(b.tax.name)}</div>`;
+const taxNote = b => !b.tax || b.status !== OK ? '' : `<div class="note g" style="margin:0 0 10px">${b.tax.status === 'ออกแล้ว' ? 'ออกใบกำกับภาษีแล้ว เลขที่ ' + esc(b.tax.no) : 'รอออฟฟิศออกใบกำกับภาษีเต็มรูปแบบ'}<br>${esc(b.tax.name)}</div>${paidWrong(b) && b.tax.status !== 'ออกแล้ว' ? `<div class="note r" style="margin:0 0 10px"><b>${wrongHow(b)}</b><br>${WRONG_DO}</div>` : ''}`;
 
 function checkoutDialog() {
   findPlace();
@@ -493,7 +497,9 @@ VIEW.mine = () => {
   const split = `<div class="figs two2 num">${part('ลูกค้าใหม่', true)}${part('ลูกค้าเก่า', false)}</div>`;
   const noSlip = bills().filter(b => needSlip(b) && !b.waiting);
   const slipNote = noSlip.length ? `<div class="note"><b>บิลโอนที่ต้องแนบสลิป ${noSlip.length} บิล</b>${noSlip.map(b => `<button class="waitrow" data-act="slip" data-v="${b.bill}"><span class="grow">${esc(b.cust)} <span class="num">${money(b.net)}</span></span><span>${b.slip === 'ไม่พบเงิน' ? 'ไม่พบเงิน ' : ''}${thDate(b.date, 1)}</span></button>`).join('')}</div>` : '';
-  return tripCard() + slipNote + send + salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${split}${target}${bars}
+  const wrong = bills().filter(b => b.tax && b.tax.status !== 'ออกแล้ว' && paidWrong(b));
+  const wrongNote = wrong.length ? `<div class="note r"><b>บิลใบกำกับภาษีที่รับเงินผิดบัญชี ${wrong.length} บิล</b><br>กรุณาโทรหาออฟฟิศ${wrong.map(b => `<button class="waitrow" data-act="bill" data-v="${b.bill}"><span class="grow">${esc(b.cust)} <span class="num">${money(b.net)}</span></span><span>${thDate(b.date, 1)}</span></button>`).join('')}</div>` : '';
+  return tripCard() + wrongNote + slipNote + send + salesHead(label) + `<div class="figs num"><div>ยอดขายรวม<b>${money(sum())}</b><span class="mute small">${G.length} บิล</span></div><div>เงินสด<b>${money(sum(CASH))}</b></div><div>โอน<b>${money(sum(TRANSFER))}</b></div><div>เครดิต<b>${money(sum(CREDIT))}</b></div></div>${split}${target}${bars}
     ${B.length ? `<ul class="list">${B.sort((a, b) => a.date + a.time < b.date + b.time ? 1 : -1).map(b => `<li><button data-act="bill" data-v="${b.bill}"><span class="grow"><b>${esc(b.cust)}</b> ${b.isNew ? '<span class="chip g">ลูกค้าใหม่</span>' : ''}<br><span class="mute small">${S.per === 'day' ? '' : thDate(b.date, 1) + ' '}${b.time} น. ${esc(b.lines.map(l => l.name + ' ' + money(l.qty) + ' ' + l.unit + (l.free ? ' แถม ' + money(l.free) : '')).join(', '))}</span></span>${b.toSend && b.status === OK ? '<span class="chip y">รอส่งของ</span>' : ''}${needSlip(b) ? `<span class="chip ${b.slip === 'ไม่พบเงิน' ? 'r' : 'y'}">${b.slip}</span>` : ''}${b.status === OK && b.cancel === 'รอตรวจ' ? '<span class="chip y">รออนุมัติยกเลิก</span>' : ''}${b.waiting && waiting().some(o => o.view.bill === b.bill) ? '<span class="chip y">รอส่ง</span>' : ''}<span class="chip ${b.status !== OK ? '' : b.pay === CREDIT ? 'r' : ''}">${b.status === OK ? b.pay : 'ยกเลิก'}</span><b class="num" ${b.status === OK ? '' : 'style="text-decoration:line-through"'}>${money(b.net)}</b></button></li>`).join('')}</ul>` : '<p class="empty">ยังไม่มีการขายในช่วงนี้</p>'}`;
 };
 /** The current selling trip with its commission, and the finished ones. The server works it out; unsent bills are not in it yet. */
