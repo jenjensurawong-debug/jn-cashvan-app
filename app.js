@@ -34,12 +34,15 @@ const icon = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 let toastT; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3200); };
 
 /* ---------- state ---------- */
+/** Test mode ('admin' or 'seller'), chosen by an admin. The server then uses a separate Sheet; copies and the queue on this tablet are kept apart too. */
+const TEST = DEMO ? null : LS.get('test'), K = (k, email) => k + ':' + email + (TEST ? ':test' : '');
+const setTest = v => { if (v) LS.set('test', v); else LS.del('test'); location.reload(); };
 const S = { ses: null, boot: null, out: [], bad: [], tab: 'sell', cust: null, cart: [], find: '', kind: '', per: 'day', at: today(), range: null, syncing: false, online: navigator.onLine, dayAt: today(), day: null, slips: [], count: null, open: false, busy: false };
 const me = () => S.boot && S.boot.user;
-const saveBoot = () => { if (me()) LS.set('boot:' + me().email, S.boot); };
+const saveBoot = () => { if (me()) LS.set(K('boot', me().email), S.boot); };
 const saveOut = () => {
   if (!me()) return true;
-  const a = LS.set('out:' + me().email, S.out), b = LS.set('bad:' + me().email, S.bad);
+  const a = LS.set(K('out', me().email), S.out), b = LS.set(K('bad', me().email), S.bad);
   return a && b;
 };
 
@@ -55,12 +58,13 @@ async function post(body) {
 async function api(fn, ...args) {
   const who = S.ses && S.ses.email;
   let r;
-  try { r = await (DEMO ? DEMO.post : post)({ fn, args, ses: S.ses && S.ses.s, token: S.token }); S.online = true; }
+  try { r = await (DEMO ? DEMO.post : post)({ fn, args, test: TEST || undefined, ses: S.ses && S.ses.s, token: S.token }); S.online = true; }
   catch (e) { if (e.code === 'NET') { S.online = false; paintNet(); } throw e; }
   if ((S.ses && S.ses.email) !== who) throw new ApiError('เปลี่ยนผู้ใช้แล้ว', 'GONE');
   if (r.ses) { S.token = null; S.ses = { s: r.ses, exp: r.sesExp, email: fn === 'boot' && r.ok ? r.result.user.email : who }; LS.set('ses', S.ses); }
+  if (r.ok && fn === 'boot' && (r.result.test || '') !== (TEST || '')) { setTest(null); throw new ApiError('ออกจากโหมดทดสอบแล้ว', 'GONE'); }
   if (r.ok) return r.result;
-  if (r.code === 'AUTH') { S.ses = null; S.token = null; LS.del('ses'); gate('กรุณาเข้าสู่ระบบอีกครั้ง ข้อมูลที่ยังไม่ได้ส่งยังอยู่ในแท็บเล็ต'); }
+  if (r.code === 'AUTH') { S.ses = null; S.token = null; LS.del('ses'); if (TEST) setTest(null); gate('กรุณาเข้าสู่ระบบอีกครั้ง ข้อมูลที่ยังไม่ได้ส่งยังอยู่ในแท็บเล็ต'); }
   if (r.code === 'DENIED') { wipe(); gate(r.error); }
   throw new ApiError(r.error || 'เกิดข้อผิดพลาด', r.code || 'ERR');
 }
@@ -68,14 +72,14 @@ async function api(fn, ...args) {
 /** Customer and sales copies leave the tablet at sign-out. Unsent bills stay until they are sent. */
 function wipe() {
   const email = (me() && me().email) || (S.ses && S.ses.email);
-  if (email) { LS.del('boot:' + email); if (!S.out.length) LS.del('out:' + email); if (!S.bad.length) LS.del('bad:' + email); }
-  LS.del('ses');
+  if (email) { LS.del('boot:' + email); LS.del('boot:' + email + ':test'); if (!S.out.length) LS.del(K('out', email)); if (!S.bad.length) LS.del(K('bad', email)); }
+  LS.del('ses'); if (TEST) setTimeout(() => setTest(null));
   Object.assign(S, { ses: null, token: null, boot: null, out: [], bad: [], tab: 'sell', cust: null, cart: [], find: '', range: null, day: null, slips: [], count: null, open: false, checks: null, checkErr: '' });
 }
 
 function useBoot(b, fresh) {
   S.boot = b;
-  if (fresh) { S.out = LS.get('out:' + b.user.email) || []; S.bad = LS.get('bad:' + b.user.email) || []; }
+  if (fresh) { S.out = LS.get(K('out', b.user.email)) || []; S.bad = LS.get(K('bad', b.user.email)) || []; }
   saveBoot();
 }
 async function refresh() {
@@ -160,7 +164,8 @@ const chequeBox = `<div class="two"><label class="f">ธนาคารบนเ
 const chequeRead = f => ({ bank: f.cbank.value, no: f.cno.value.replace(/\D/g, ''), date: f.cdate.value });
 const chequeError = c => !c.bank ? 'กรุณาเลือกธนาคารบนเช็ค' : c.no.length < 6 ? 'กรุณาใส่เลขที่เช็คให้ครบ' : !c.date ? 'กรุณาใส่วันที่บนเช็ค' : diffDays(today(), c.date) > 180 ? 'เช็คเก่าเกิน 6 เดือน ธนาคารอาจไม่รับ กรุณาขอเช็คใบใหม่' : '';
 const chequeText = c => `เช็ค${c.bank ? 'ธนาคาร' + c.bank : ''} เลขที่ ${c.no || '-'}${c.date ? ' ลงวันที่ ' + thDate(c.date) : ''}`;
-const chequeNote = b => !b.cheque || b.status !== OK ? '' : `<div class="note ${b.cheque.status === 'เช็คเด้ง' ? 'r' : b.cheque.status === 'ผ่านแล้ว' ? 'g' : ''}" style="margin:0 0 10px"><b>${b.cheque.status === 'เช็คเด้ง' ? 'เช็คเด้ง ยังไม่ได้รับเงิน กรุณาเก็บเงินจากลูกค้า' : b.cheque.status === 'ผ่านแล้ว' ? 'เช็คผ่านแล้ว' : 'รอเช็คเคลียร์ ยังไม่นับว่าชำระแล้ว'}</b><br>${esc(chequeText(b.cheque))}</div>`;
+const GUAR = 'ค้ำเครดิต', BACK = 'คืนลูกค้า';
+const chequeNote = b => !b.cheque || b.status !== OK ? '' : b.cheque.status === GUAR || b.cheque.status === BACK ? `<div class="note ${b.cheque.status === BACK ? 'g' : ''}" style="margin:0 0 10px"><b>${b.cheque.status === BACK ? 'ชำระครบแล้ว กรุณาคืนเช็คค้ำให้ลูกค้า' : 'เช็คค้ำเครดิต ยังไม่นับว่าชำระแล้ว'}</b><br>${esc(chequeText(b.cheque))}</div>` : `<div class="note ${b.cheque.status === 'เช็คเด้ง' ? 'r' : b.cheque.status === 'ผ่านแล้ว' ? 'g' : ''}" style="margin:0 0 10px"><b>${b.cheque.status === 'เช็คเด้ง' ? 'เช็คเด้ง ยังไม่ได้รับเงิน กรุณาเก็บเงินจากลูกค้า' : b.cheque.status === 'ผ่านแล้ว' ? 'เช็คผ่านแล้ว' : 'รอเช็คเคลียร์ ยังไม่นับว่าชำระแล้ว'}</b><br>${esc(chequeText(b.cheque))}</div>`;
 function shotReady(d) { let img = ''; d.addEventListener('change', async e => { if (e.target.type !== 'file' || !e.target.files[0]) return; const box = e.target.closest('.shot'); try { img = await shrink(e.target.files[0]); let i = $('img', box); if (!i) { i = new Image(); i.alt = 'สลิปที่เลือก'; $('span', box).replaceWith(i); } i.src = img; } catch (er) { toast(er.message); } }); return () => img; }
 
 /* ---------- frame ---------- */
@@ -172,7 +177,7 @@ function render() {
   const n = { credit: soon().length, day: missedDays().length, check: S.checks ? (S.checks.shops || []).length + S.checks.voids.length + S.checks.slips.length + (S.checks.taxes || []).length + (S.checks.cheques || []).filter(x => !(x.on > today())).length : 0 }, u = me();
   $('#app').innerHTML = `<div class="frame"><nav class="rail" aria-label="เมนูหลัก"><span class="logo"><img src="img/logo.png" alt="J&amp;N International"></span>
     ${tabs().map(([k, t]) => `<button data-act="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(k)}${t}${n[k] ? `<span class="badge num">${n[k]}</span>` : ''}</button>`).join('')}</nav>
-    <header class="top"><div class="grow"><b>${esc(u.name)}</b> <span class="mute small">${u.van ? 'รถ ' + esc(u.van) : esc(u.role)}</span></div><span id="net"></span><button class="btn quiet sm" data-act="logout">ออกจากระบบ</button></header>
+    <header class="top${TEST ? ' test' : ''}"><div class="grow">${TEST ? `<b>โหมดทดสอบ</b> <span class="small">${TEST === 'seller' ? 'มุมมองพนักงานขาย' : 'มุมมองผู้ดูแล'} บิลในนี้ไม่ใช่ยอดจริง</span>` : `<b>${esc(u.name)}</b> <span class="mute small">${u.van ? 'รถ ' + esc(u.van) : esc(u.role)}</span>`}</div><span id="net"></span>${TEST ? `<button class="btn alt sm" data-act="test" data-v="${TEST === 'seller' ? 'admin' : 'seller'}">${TEST === 'seller' ? 'ดูแบบผู้ดูแล' : 'ดูแบบพนักงานขาย'}</button><button class="btn sm" data-act="test" data-v="">เลิกทดสอบ</button>` : S.boot.canTest && !DEMO ? '<button class="btn alt sm" data-act="test" data-v="seller">โหมดทดสอบ</button>' : ''}<button class="btn quiet sm" data-act="logout">ออกจากระบบ</button></header>
     <main class="main ${S.tab === 'sell' && !S.last ? 'sell' : ''} ${S.open ? 'open' : ''}" data-keep="${S.tab}">${VIEW[S.tab]()}</main></div>`;
   document.querySelectorAll('[data-keep]').forEach(e => { if (keep[e.dataset.keep]) e.scrollTop = keep[e.dataset.keep]; });
   paintNet();
@@ -357,14 +362,15 @@ function checkoutDialog() {
     const f = $('form', d), disc = () => r2(parseFloat(f.disc.value.replace(/,/g, '')) || 0), net = () => r2(sub - disc());
     const change = () => { const g = parseFloat(f.got.value.replace(/,/g, '')); $('#chg', d).textContent = !g ? '' : g >= net() ? 'เงินทอน ' + money(g - net()) + ' บาท' : 'ยังขาด ' + money(net() - g) + ' บาท'; };
     const over = () => pay === CHEQUE && f.cdate.value ? diffDays(f.cdate.value, today()) : 0;
-    const free = () => S.boot.oldCheque && !(c.isNew || c.local || c.wait), tooFar = () => over() > days && !free();
-    const ahead = () => { const n = over(); $('#ahead', d).innerHTML = tooFar() ? `<div class="note r" style="margin:10px 0 0">เช็คลงวันที่ล่วงหน้า ${n} วัน นับเป็นเครดิต ร้านนี้${days ? 'ได้รับอนุมัติไม่เกิน ' + days + ' วัน' : 'ยังไม่ได้รับอนุมัติเครดิต'} กรุณาติดต่อออฟฟิศก่อนเปิดบิล<button type="button" class="btn sm" data-again style="display:block;margin-top:8px">ออฟฟิศอนุมัติแล้ว ตรวจอีกครั้ง</button></div>` : ''; };
+    const max = S.boot.maxCredit || 30, free = () => S.boot.oldCheque && c.known && !(c.isNew || c.local || c.wait), tooFar = () => over() > (free() ? max : days);
+    const ahead = () => { const n = over(); $('#ahead', d).innerHTML = n > max ? `<div class="note r" style="margin:10px 0 0">เช็คลงวันที่ล่วงหน้า ${n} วัน บริษัทให้ไม่เกิน ${max} วัน กรุณาขอเช็คใบใหม่</div>` : tooFar() ? `<div class="note r" style="margin:10px 0 0">เช็คลงวันที่ล่วงหน้า ${n} วัน นับเป็นเครดิต ร้านนี้${days ? 'ได้รับอนุมัติไม่เกิน ' + days + ' วัน' : 'ยังไม่ได้รับอนุมัติเครดิต'} กรุณาติดต่อออฟฟิศก่อนเปิดบิล<button type="button" class="btn sm" data-again style="display:block;margin-top:8px">ออฟฟิศอนุมัติแล้ว ตรวจอีกครั้ง</button></div>` : ''; };
     const how = () => {
       $('#net2', d).textContent = money(net());
       if (pay === CASH) { const n = net(), opts = [...new Set([n, Math.ceil(n / 100) * 100, Math.ceil(n / 500) * 500, Math.ceil(n / 1000) * 1000])].slice(0, 4);
         $('#how', d).innerHTML = `<label class="f">รับเงินมา (บาท)<input name="got" class="in money num" inputmode="decimal"></label><div class="quick">${opts.map(o => `<button type="button" class="num" data-got="${o}">${o === n ? 'พอดี' : money(o)}</button>`).join('')}</div><p id="chg" style="margin-top:8px;font-weight:650;font-size:20px;min-height:1.5em"></p>`;
       } else if (pay === CHEQUE) { $('#how', d).innerHTML = chequeBox + '<div id="ahead"></div>'; f.cdate.onchange = ahead; }
-      else $('#how', d).innerHTML = pay === CREDIT ? (days ? `<div class="note" style="margin:8px 0 0">เครดิต <b>${days} วัน</b> ตามที่ออฟฟิศอนุมัติ<br>ครบกำหนดชำระ <b>${thDate(addDays(today(), days))}</b></div>` : '<div class="note" style="margin:8px 0 0">ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อนเปิดบิล<button type="button" class="btn sm" data-again style="margin-top:8px">ออฟฟิศอนุมัติแล้ว ตรวจอีกครั้ง</button></div>') : accPick(accounts(c.region, f.tax.checked), f.tax.checked ? 'ขอใบกำกับภาษี ต้องโอนเข้าบัญชีบริษัท' : 'ลูกค้าโอนเข้าบัญชีไหน', f.tax.checked) + '<p class="mute small" style="margin-top:8px">หลังบันทึก ให้แนบรูปสลิปโอนของบิลนี้</p>';
+      else $('#how', d).innerHTML = pay === CREDIT ? (days ? `<div class="note" style="margin:8px 0 0">เครดิต <b>${days} วัน</b> ตามที่ออฟฟิศอนุมัติ<br>ครบกำหนดชำระ <b>${thDate(addDays(today(), days))}</b><br>ต้องมีเช็คค้ำทุกบิล ลงวันที่ไม่เกินวันครบกำหนด</div>${chequeBox}` : '<div class="note" style="margin:8px 0 0">ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อนเปิดบิล<button type="button" class="btn sm" data-again style="margin-top:8px">ออฟฟิศอนุมัติแล้ว ตรวจอีกครั้ง</button></div>') : accPick(accounts(c.region, f.tax.checked), f.tax.checked ? 'ขอใบกำกับภาษี ต้องโอนเข้าบัญชีบริษัท' : 'ลูกค้าโอนเข้าบัญชีไหน', f.tax.checked) + '<p class="mute small" style="margin-top:8px">หลังบันทึก ให้แนบรูปสลิปโอนของบิลนี้</p>';
+      if (pay === CREDIT && days) f.cdate.value = addDays(today(), days);
     };
     how();
     d.addEventListener('click', e => {
@@ -376,13 +382,13 @@ function checkoutDialog() {
       if (g) { f.got.value = g.dataset.got; change(); }
     });
     f.tax.onchange = () => { $('#taxbox', d).hidden = !f.tax.checked; if (pay === TRANSFER) how(); if (f.tax.checked && !f.tname.value) f.tname.focus(); };
-    f.oninput = e => { if (e.target.name === 'disc' && pay === CHEQUE) $('#net2', d).textContent = money(net()); else if (e.target.name === 'disc') { const a = picked(f); how(); if (a && pay === TRANSFER) f.querySelectorAll('[name=acc]').forEach(x => { x.checked = x.value === a; }); } if (e.target.name === 'got') change(); };
+    f.oninput = e => { if (e.target.name === 'disc' && (pay === CHEQUE || pay === CREDIT)) $('#net2', d).textContent = money(net()); else if (e.target.name === 'disc') { const a = picked(f); how(); if (a && pay === TRANSFER) f.querySelectorAll('[name=acc]').forEach(x => { x.checked = x.value === a; }); } if (e.target.name === 'got') change(); };
     f.onsubmit = e => {
       e.preventDefault(); const er = $('.err', d), D = disc();
       if (D < 0 || D > sub) return void (er.textContent = 'ส่วนลดต้องไม่เกินยอดขาย');
       if (pay === CASH && f.got.value && parseFloat(f.got.value.replace(/,/g, '')) < net()) return void (er.textContent = 'เงินที่รับมาน้อยกว่ายอดสุทธิ');
       if (pay === CREDIT && !days) return void (er.textContent = 'ร้านนี้ยังไม่ได้รับอนุมัติเครดิต กรุณาติดต่อออฟฟิศก่อน');
-      const chq = pay === CHEQUE ? chequeRead(f) : null, cerr = chq && (chequeError(chq) || (tooFar() ? 'เช็คลงวันที่ล่วงหน้าเกินเครดิตที่ออฟฟิศอนุมัติ กรุณาติดต่อออฟฟิศก่อน' : '')); if (cerr) return void (er.textContent = cerr);
+      const chq = pay === CHEQUE || pay === CREDIT ? chequeRead(f) : null, cerr = chq && (chequeError(chq) || (pay === CREDIT ? (chq.date > addDays(today(), days) ? 'วันที่บนเช็คต้องไม่เกินวันครบกำหนดชำระ' : '') : over() > max ? 'เช็คลงวันที่ล่วงหน้าเกิน ' + max + ' วัน กรุณาขอเช็คใบใหม่' : tooFar() ? 'เช็คลงวันที่ล่วงหน้าเกินเครดิตที่ออฟฟิศอนุมัติ กรุณาติดต่อออฟฟิศก่อน' : '')); if (cerr) return void (er.textContent = cerr);
       if (pay === CASH && f.tax.checked) return void (er.textContent = TAX_CASH);
       if (pay === TRANSFER && !picked(f)) return void (er.textContent = accounts(c.region, f.tax.checked).length ? 'กรุณาเลือกบัญชีที่ลูกค้าโอนเข้า' : noAcc(f.tax.checked));
       const tel = c.askPhone ? f.phone.value.replace(/\D/g, '').replace(/^66/, '0') : ''; if (c.askPhone && !/^0\d{8,9}$/.test(tel)) { er.textContent = 'กรุณาใส่เบอร์โทรของร้านให้ครบ'; return void f.phone.focus(); }
@@ -404,7 +410,7 @@ function saveSale(pay, discount, note, days, deliver, acc, tax, tel, chq) {
   if (chq) p.cheque = chq;
   if (tel) p.phone = tel;
   if (c.local) p.newCust = { id: c.id, name: c.name, contact: c.contact, phone: c.phone, email: c.email, address: c.address, province: c.province, region: c.region }; else p.custId = c.id;
-  const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!(c.local || c.isNew), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : chq ? (chq.date > date ? chq.date : date) : '', paid: pay === CREDIT || chq ? 0 : net, owed: pay === CREDIT || chq ? net : 0, hold: chq ? net : 0, cheque: chq ? { ...chq, amount: net, status: 'รอเคลียร์' } : null, status: OK, note, deliver: deliver || date, toSend: !!deliver, waiting: true, tax: tax ? { ...tax, status: 'รอออก', no: '' } : null, account: acc || '', slip: pay === TRANSFER ? 'ยังไม่มีสลิป' : chq ? 'ยังไม่มีรูปเช็ค' : '', cancel: '',
+  const view = { bill, date, time: iso.slice(11, 16), seller: me().name, van: me().van, custId: c.id, cust: c.name, isNew: !!(c.local || c.isNew), pay, sub, disc: discount, net, due: pay === CREDIT ? addDays(date, days) : chq ? (chq.date > date ? chq.date : date) : '', paid: pay === CREDIT || chq ? 0 : net, owed: pay === CREDIT || chq ? net : 0, hold: pay === CHEQUE ? net : 0, cheque: chq ? { ...chq, amount: net, status: pay === CREDIT ? GUAR : 'รอเคลียร์' } : null, status: OK, note, deliver: deliver || date, toSend: !!deliver, waiting: true, tax: tax ? { ...tax, status: 'รอออก', no: '' } : null, account: acc || '', slip: pay === TRANSFER ? 'ยังไม่มีสลิป' : chq ? 'ยังไม่มีรูปเช็ค' : '', cancel: '',
     lines: S.cart.map(l => ({ name: l.name, unit: l.unitName, qty: l.qty, price: l.price, total: r2(l.qty * l.price), free: l.free || 0, pieces: deliver ? 0 : (l.qty + (l.free || 0)) * l.per })) };
   S.out.push({ type: 'sale', p, view });
   if (!saveOut() && !DEMO) { S.out.pop(); saveOut(); return false; }
@@ -416,11 +422,11 @@ function saveSale(pay, discount, note, days, deliver, acc, tax, tel, chq) {
 const receiptTitle = b => b.pay === CREDIT ? 'ใบส่งของ (เครดิต)' : b.pay === CHEQUE && b.owed > 0 ? 'ใบส่งของ (เช็ครอเคลียร์)' : 'ใบเสร็จรับเงิน';
 const shareBtns = b => `<button class="btn line full" data-act="share" data-v="${b.bill}">${icon('chat')}ส่งทาง LINE</button>${S.boot.email ? `<button class="btn alt full" data-act="mail" data-v="${b.bill}">${icon('mail')}ส่งทางอีเมล</button>` : ''}<button class="btn quiet full" data-act="save" data-v="${b.bill}">บันทึกรูปใบเสร็จ</button>`;
 const needSlip = b => b.status === OK && (b.slip === 'ยังไม่มีสลิป' || b.slip === 'ยังไม่มีรูปเช็ค' || b.slip === 'ไม่พบเงิน');
-const slipBtn = b => needSlip(b) ? `<div class="note ${b.slip === 'ไม่พบเงิน' ? 'r' : ''}" style="margin:0">${b.slip === 'ไม่พบเงิน' ? 'ออฟฟิศไม่พบเงินโอนของบิลนี้' : b.pay === CHEQUE ? 'บิลเช็คต้องมีรูปเช็ค' : 'บิลโอนต้องมีรูปสลิป'}<button class="btn full" data-act="slip" data-v="${b.bill}">${icon('cam')}${b.pay === CHEQUE ? 'แนบรูปเช็ค' : 'แนบสลิปโอน'}</button></div>` : '';
+const slipBtn = b => needSlip(b) ? `<div class="note ${b.slip === 'ไม่พบเงิน' ? 'r' : ''}" style="margin:0">${b.slip === 'ไม่พบเงิน' ? 'ออฟฟิศไม่พบเงินโอนของบิลนี้' : b.pay === CREDIT ? 'บิลเครดิตต้องมีรูปเช็คค้ำ' : b.pay === CHEQUE ? 'บิลเช็คต้องมีรูปเช็ค' : 'บิลโอนต้องมีรูปสลิป'}<button class="btn full" data-act="slip" data-v="${b.bill}">${icon('cam')}${b.pay === TRANSFER ? 'แนบสลิปโอน' : 'แนบรูปเช็ค'}</button></div>` : '';
 function slipDialog(b) {
-  const q = b.pay === CHEQUE;
+  const q = b.pay !== TRANSFER;
   dialog(`<form>${head(q ? 'แนบรูปเช็ค' : 'แนบสลิปโอน')}<p>${esc(b.cust)} ยอด <b class="num">${money(b.net)}</b> บาท</p>${q ? chequeShot : shotBox}<p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:16px">${q ? 'บันทึกรูปเช็ค' : 'บันทึกสลิป'}</button></form>`, d => {
-    const f = $('form', d), img = shotReady(d); f.onsubmit = e => { e.preventDefault(); if (!img()) return void ($('.err', f).textContent = q ? 'กรุณาแนบรูปเช็ค' : 'กรุณาแนบรูปสลิป'); run(f, async () => { await flushFirst(); const r = await api('addSlip', b.bill, img()); mergeBill(r.bill); if (S.last && S.last.bill === b.bill) S.last = r.bill; saveBoot(); d.close(); toast(q ? 'แนบรูปเช็คแล้ว รอเช็คเคลียร์' : 'แนบสลิปแล้ว รอออฟฟิศตรวจ'); render(); }); };
+    const f = $('form', d), img = shotReady(d); f.onsubmit = e => { e.preventDefault(); if (!img()) return void ($('.err', f).textContent = q ? 'กรุณาแนบรูปเช็ค' : 'กรุณาแนบรูปสลิป'); run(f, async () => { await flushFirst(); const r = await api('addSlip', b.bill, img()); mergeBill(r.bill); if (S.last && S.last.bill === b.bill) S.last = r.bill; saveBoot(); d.close(); toast(b.pay === CREDIT ? 'แนบรูปเช็คค้ำแล้ว' : q ? 'แนบรูปเช็คแล้ว รอเช็คเคลียร์' : 'แนบสลิปแล้ว รอออฟฟิศตรวจ'); render(); }); };
   });
 }
 function doneView() { const b = S.last; return `<div class="done"><div><h1>ขายสำเร็จ ${money(b.net)} บาท</h1><p class="mute">${esc(b.cust)} ชำระโดย${b.pay}${b.due ? ' ครบกำหนด ' + thDate(b.due) : ''}</p><div style="max-width:360px;margin-top:14px">${taxNote(b)}${chequeNote(b)}${slipBtn(b)}${shareBtns(b)}<button class="btn big full" style="margin-top:26px" data-act="next">ขายรายต่อไป</button></div></div><div id="rc"></div></div>`; }
@@ -457,6 +463,7 @@ async function drawReceipt(b) {
     y += 20; footLines().forEach(l => { g.font = '600 22px Anuphan'; wrap(l, W - P * 2).forEach(t => { T(t, W / 2, 22, 600, 0, 'center'); y += 32; }); }); if (b.tax) { T('บริษัทจะออกใบกำกับภาษีเต็มรูปแบบให้ภายหลัง', W / 2, 20, 600, 0, 'center'); y += 30; } T('เอกสารนี้ไม่ใช่ใบกำกับภาษี', W / 2, 18, 500, '#66727A', 'center');
     if (G) { const w = 480, h = w * G.height / G.width; y += 30; if (real) g.drawImage(G, (W - w) / 2, y, w, h); y += h; }
     if (b.status !== OK && real) { g.save(); g.translate(W / 2, y / 2); g.rotate(-.4); g.font = '700 110px Anuphan'; g.globalAlpha = .22; g.fillStyle = '#AE2820'; g.textAlign = 'center'; g.fillText('ยกเลิก', 0, 0); g.restore(); }
+    if (TEST && real) { g.save(); g.globalAlpha = .2; g.fillStyle = '#AE2820'; g.textAlign = 'center'; g.font = '700 84px Anuphan'; for (let k = 260; k < y; k += 330) { g.save(); g.translate(W / 2, k); g.rotate(-.35); g.fillText('ทดสอบ', 0, 0); g.restore(); } g.restore(); }
     return y + 40;
   };
   cv.width = W; cv.height = 10; const h = paint(false); cv.height = Math.ceil(h); paint(true);
@@ -471,7 +478,7 @@ const lineText = t => window.open('https://line.me/R/share?text=' + encodeURICom
 async function share(b) {
   const f = shots[b.bill];
   if (f && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  lineText([S.boot.company.name, receiptTitle(b) + ' ' + b.bill, 'วันที่ ' + thDate(b.date), 'ลูกค้า ' + b.cust, ...b.lines.map(l => `- ${l.name} ${money(l.qty)} ${l.unit} = ${money(l.total)}${l.free ? ' (แถม ' + money(l.free) + ')' : ''}`), b.deliver && b.deliver !== b.date ? 'วันที่ส่งของ ' + thDate(b.deliver) : '', b.disc ? 'ส่วนลด ' + money(b.disc) : '', 'ยอดสุทธิ ' + money(b.net) + ' บาท (' + b.pay + ')', b.pay === CHEQUE && b.cheque ? chequeText(b.cheque) : b.due ? 'ครบกำหนดชำระ ' + thDate(b.due) : '', ...payTo(b), ...footLines(), S.boot.company.phone ? 'โทร ' + S.boot.company.phone : ''].filter(Boolean).join('\n'));
+  lineText([TEST ? 'ทดสอบระบบ ไม่ใช่บิลจริง' : '', S.boot.company.name, receiptTitle(b) + ' ' + b.bill, 'วันที่ ' + thDate(b.date), 'ลูกค้า ' + b.cust, ...b.lines.map(l => `- ${l.name} ${money(l.qty)} ${l.unit} = ${money(l.total)}${l.free ? ' (แถม ' + money(l.free) + ')' : ''}`), b.deliver && b.deliver !== b.date ? 'วันที่ส่งของ ' + thDate(b.deliver) : '', b.disc ? 'ส่วนลด ' + money(b.disc) : '', 'ยอดสุทธิ ' + money(b.net) + ' บาท (' + b.pay + ')', b.pay === CHEQUE && b.cheque ? chequeText(b.cheque) : b.due ? 'ครบกำหนดชำระ ' + thDate(b.due) : '', ...payTo(b), ...footLines(), S.boot.company.phone ? 'โทร ' + S.boot.company.phone : ''].filter(Boolean).join('\n'));
 }
 /** Account lines for a text message about a bill that is not paid yet. */
 function payTo(b) { const A = b.pay === CREDIT ? billAccounts(b) : []; return A.length ? ['โอนเข้าบัญชีนี้เท่านั้น', ...A.map(accText)] : []; }
@@ -551,7 +558,7 @@ function payDialog(b) {
   let how = CASH; const id = uid('P');
   dialog(`<form>${head('รับชำระเครดิต')}<p>${esc(b.cust)} ค้าง <b class="num">${money(toGet(b))}</b> บาท</p><label class="f">จำนวนเงินที่รับ (บาท)<input name="amt" class="in money num" inputmode="decimal" value="${toGet(b)}" required></label><div class="seg" style="margin-top:14px" role="group" aria-label="วิธีรับเงิน">${[CASH, TRANSFER, CHEQUE].map(p => `<button type="button" data-p="${p}" aria-pressed="${p === CASH}">${p}</button>`).join('')}</div><p class="mute small" style="margin-top:8px">เงินสดที่เก็บได้จะรวมในยอดที่ต้องฝากวันนี้</p><div id="tr" hidden>${accPick(billAccounts(b), b.tax ? 'ขอใบกำกับภาษี ต้องโอนเข้าบัญชีบริษัท' : 'ลูกค้าโอนเข้าบัญชีไหน', b.tax)}${shotBox}</div><div id="cq" hidden>${chequeBox}${chequeShot}</div><p class="err" role="alert"></p><button class="btn big full" type="submit" style="margin-top:14px">บันทึกรับชำระ</button></form>`, d => {
     d.addEventListener('click', e => { const p = e.target.closest('[data-p]'); if (p) { how = p.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === p)); $('#tr', d).hidden = how !== TRANSFER; $('#cq', d).hidden = how !== CHEQUE; } });
-    const f = $('form', d), img = shotReady($('#tr', d)), cimg = shotReady($('#cq', d)); f.onsubmit = e => { e.preventDefault(); const chq = how === CHEQUE ? chequeRead(f) : null, cerr = chq && (chequeError(chq) || (cimg() ? '' : 'กรุณาแนบรูปเช็ค')); if (cerr) return void ($('.err', f).textContent = cerr); if (how === CASH && b.tax) return void ($('.err', f).textContent = TAX_CASH); if (how === TRANSFER && !picked(f)) return void ($('.err', f).textContent = 'กรุณาเลือกบัญชีที่ลูกค้าโอนเข้า'); if (how === TRANSFER && !img()) return void ($('.err', f).textContent = 'กรุณาแนบรูปสลิปโอน'); run(f, async () => { const amount = r2(parseFloat(f.amt.value.replace(/,/g, ''))); const r = await api('pay', { id, bill: b.bill, amount, how, ...(how === TRANSFER ? { photo: img(), account: picked(f) } : chq ? { photo: cimg(), cheque: chq } : {}) }); S.boot.credits = r.credits; mergeBill(r.bill); if (!chq && !S.boot.history.pays.some(p => p.id === id)) S.boot.history.pays.push({ id, date: today(), bill: b.bill, cust: b.cust, amount, how }); saveBoot(); S.day = null; d.close(); toast(chq ? 'บันทึกเช็คแล้ว รอเช็คเคลียร์' : 'บันทึกรับชำระแล้ว'); render(); }); };
+    const f = $('form', d), img = shotReady($('#tr', d)), cimg = shotReady($('#cq', d)); f.onsubmit = e => { e.preventDefault(); const chq = how === CHEQUE ? chequeRead(f) : null, cerr = chq && (chequeError(chq) || (cimg() ? '' : 'กรุณาแนบรูปเช็ค')); if (cerr) return void ($('.err', f).textContent = cerr); if (how === CASH && b.tax) return void ($('.err', f).textContent = TAX_CASH); if (how === TRANSFER && !picked(f)) return void ($('.err', f).textContent = 'กรุณาเลือกบัญชีที่ลูกค้าโอนเข้า'); if (how === TRANSFER && !img()) return void ($('.err', f).textContent = 'กรุณาแนบรูปสลิปโอน'); run(f, async () => { const amount = r2(parseFloat(f.amt.value.replace(/,/g, ''))); const r = await api('pay', { id, bill: b.bill, amount, how, ...(how === TRANSFER ? { photo: img(), account: picked(f) } : chq ? { photo: cimg(), cheque: chq } : {}) }); S.boot.credits = r.credits; mergeBill(r.bill); if (!chq && !S.boot.history.pays.some(p => p.id === id)) S.boot.history.pays.push({ id, date: today(), bill: b.bill, cust: b.cust, amount, how }); saveBoot(); S.day = null; d.close(); toast(chq ? 'บันทึกเช็คแล้ว รอเช็คเคลียร์' : r.bill.cheque && r.bill.cheque.status === BACK ? 'รับชำระครบแล้ว กรุณาคืนเช็คค้ำให้ลูกค้า' : 'บันทึกรับชำระแล้ว'); render(); }); };
   });
 }
 
@@ -609,7 +616,7 @@ VIEW.check = () => {
     ${sec('ร้านใหม่ที่รออนุมัติ', (C.shops || []).length, `<ul class="list">${(C.shops || []).map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.name)}</b> ${tel(x.phone)}<br><span class="mute small">${esc([x.contact, x.address, x.province, x.region && 'ภาค' + x.region].filter(Boolean).join(', '))}</span><br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)} เพิ่ม ซื้อแล้ว ${money(x.bills)} บิล ${money(x.total)} บาท</span>${x.like.map(y => `<br><span class="chip r">${esc(y.why)}</span> <span class="small">${esc(y.name)} ${esc([y.phone, y.province || y.region, y.id].filter(Boolean).join(', '))}</span>`).join('')}</span><button class="btn alt sm" data-act="noshop" data-v="${esc(x.id)}">ไม่อนุมัติ</button><button class="btn sm" data-act="okshop" data-v="${esc(x.id)}">อนุมัติ</button></div></li>`).join('')}</ul>`, 'ไม่มีร้านใหม่')}
     ${sec('คำขอยกเลิกบิล', C.voids.length, `<ul class="list">${C.voids.map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.cust)}</b> ${tel(x.phone)}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)} ${esc(x.pay)} เลขบิล ${esc(x.bill)}</span><br>เหตุผล: ${esc(x.why)}</span><b class="num">${money(x.amount)}</b><button class="btn alt sm" data-act="novoid" data-v="${esc(x.id)}">ไม่อนุมัติ</button><button class="btn sm" data-act="okvoid" data-v="${esc(x.id)}">อนุมัติ</button></div></li>`).join('')}</ul>`, 'ไม่มีคำขอ')}
     ${sec('เงินที่ต้องหาในบัญชีธนาคาร', C.slips.length, by(C.slips, x => x.account || 'ไม่ได้ระบุบัญชี').map(([a, L]) => `<h3>${esc(a)} <span class="mute num">${money(L.reduce((s, x) => s + x.amount, 0))} บาท</span></h3><ul class="list">${L.map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.cust || x.seller)}</b> ${x.missing ? '<span class="chip r">ไม่พบเงิน</span>' : ''}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.kind)} ${x.cust ? esc(x.seller) : ''} ${esc(x.ref)}</span>${x.note ? '<br><span class="small">' + esc(x.note) + '</span>' : ''}</span>${x.urls.length ? x.urls.map((u, i) => `<a class="btn quiet sm" href="${esc(u)}" target="_blank" rel="noopener">ดูสลิป${x.urls.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('') : '<span class="chip r">ยังไม่มีสลิป</span>'}<b class="num" style="min-width:80px;text-align:right">${money(x.amount)}</b>${x.missing ? '' : `<button class="btn alt sm" data-act="nomoney" data-v="${esc(x.id)}">ไม่พบเงิน</button>`}<button class="btn sm" data-act="money" data-v="${esc(x.id)}">เงินเข้าแล้ว</button></div></li>`).join('')}</ul>`).join(''), 'ตรวจครบแล้ว')}
-    ${sec('เช็คที่รอเคลียร์', (C.cheques || []).length, `<p class="mute">รวม <b class="num" style="color:var(--ink)">${money((C.cheques || []).reduce((a, x) => a + x.amount, 0))}</b> บาท ยังไม่นับเป็นเงินที่ได้รับ</p><ul class="list">${(C.cheques || []).map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.cust)}</b> <span class="chip ${x.on > today() ? '' : x.on < today() ? 'r' : 'y'}">${x.on ? (x.on > today() ? 'ขึ้นเงินได้ ' : x.on < today() ? 'เลยวันที่บนเช็ค ' : 'ถึงกำหนด ') + thDate(x.on, 1) : 'ไม่มีวันที่'}</span><br>${esc(x.bank)} เลขที่ <span class="num">${esc(x.no)}</span><br><span class="mute small">รับเมื่อ ${thDate(x.date, 1)} ${esc(x.seller)} เลขบิล ${esc(x.bill)}</span></span>${x.url ? `<a class="btn quiet sm" href="${esc(x.url)}" target="_blank" rel="noopener">ดูเช็ค</a>` : '<span class="chip r">ยังไม่มีรูปเช็ค</span>'}<b class="num" style="min-width:80px;text-align:right">${money(x.amount)}</b><button class="btn alt sm" data-act="chqbad" data-v="${esc(x.id)}">เช็คเด้ง</button>${x.on > today() ? '' : `<button class="btn sm" data-act="chqok" data-v="${esc(x.id)}">เช็คผ่านแล้ว</button>`}</div></li>`).join('')}</ul>`, 'ไม่มีเช็ครอเคลียร์')}
+    ${sec('เช็คที่รอเคลียร์และเช็คค้ำเครดิต', (C.cheques || []).length, `<p class="mute">รวม <b class="num" style="color:var(--ink)">${money((C.cheques || []).reduce((a, x) => a + x.amount, 0))}</b> บาท ยังไม่นับเป็นเงินที่ได้รับ</p><ul class="list">${(C.cheques || []).map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.cust)}</b> ${x.guar ? '<span class="chip">ค้ำเครดิต</span> ' : ''}<span class="chip ${x.on > today() ? '' : x.on < today() ? 'r' : 'y'}">${x.on ? (x.on > today() ? 'ขึ้นเงินได้ ' : x.on < today() ? 'เลยวันที่บนเช็ค ' : 'ถึงกำหนด ') + thDate(x.on, 1) : 'ไม่มีวันที่'}</span><br>${esc(x.bank)} เลขที่ <span class="num">${esc(x.no)}</span><br><span class="mute small">รับเมื่อ ${thDate(x.date, 1)} ${esc(x.seller)} เลขบิล ${esc(x.bill)}</span></span>${x.url ? `<a class="btn quiet sm" href="${esc(x.url)}" target="_blank" rel="noopener">ดูเช็ค</a>` : '<span class="chip r">ยังไม่มีรูปเช็ค</span>'}<b class="num" style="min-width:80px;text-align:right">${money(x.amount)}</b><button class="btn alt sm" data-act="chqbad" data-v="${esc(x.id)}">เช็คเด้ง</button>${x.on > today() ? '' : `<button class="btn sm" data-act="chqok" data-v="${esc(x.id)}">เช็คผ่านแล้ว</button>`}</div></li>`).join('')}</ul>`, 'ไม่มีเช็ครอเคลียร์')}
     ${clockView(C.clock)}
     ${sec('ใบกำกับภาษีที่ต้องออก', (C.taxes || []).length, `<ul class="list">${(C.taxes || []).map(x => `<li><div class="item wrap"><span class="grow" style="min-width:230px"><b>${esc(x.name || x.cust)}</b><br><span class="num">${esc(x.tax)}</span> ${esc(x.branch)}<br><span class="small">${esc(x.address)}</span><br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)} ร้าน ${esc(x.cust)} เลขบิล ${esc(x.id)}</span></span><b class="num">${money(x.amount)}</b><button class="btn sm" data-act="taxdone" data-v="${esc(x.id)}">ออกแล้ว</button></div></li>`).join('')}</ul>`, 'ไม่มีบิลที่รอใบกำกับภาษี')}
     ${sec('เรื่องที่ควรถาม', C.alerts.length, '<p class="mute small">เป็นเหตุผลให้ถาม ยังไม่ใช่หลักฐานว่าทำผิด</p>' + by(C.alerts, x => x.t).map(([t, L]) => `<details><summary><b>${esc(t)}</b> <span class="chip num">${L.length}</span></summary><ul class="list">${L.map(x => `<li><div class="item"><span class="grow">${esc(x.d)}<br><span class="mute small">${thDate(x.date, 1)} ${esc(x.seller)}</span></span></div></li>`).join('')}</ul></details>`).join(''), 'ไม่มีเรื่องผิดปกติ')}
@@ -640,7 +647,7 @@ function creditDialog() {
     $('#cl', d).onclick = e => { const b = e.target.closest('[data-pick]'); if (!b) return; c = customers().find(x => x.id === b.dataset.pick); f.q.value = c.name; $('#cf', d).hidden = false; f.days.value = c.creditDays || ''; list(); f.days.focus(); };
     f.onsubmit = e => { e.preventDefault(); const er = $('.err', f), n = Number(f.days.value);
       if (!c) return void (er.textContent = 'กรุณาเลือกร้านจากรายชื่อ');
-      if (f.days.value.trim() === '' || !Number.isInteger(n) || n < 0 || n > 180) return void (er.textContent = 'ใส่จำนวนวัน 0 ถึง 180');
+      if (f.days.value.trim() === '' || !Number.isInteger(n) || n < 0 || n > (S.boot.maxCredit || 30)) return void (er.textContent = 'ใส่จำนวนวัน 0 ถึง ' + (S.boot.maxCredit || 30));
       if (!f.who.value.trim()) return void (er.textContent = 'กรุณาใส่ชื่อผู้อนุมัติ');
       run(f, async () => { mergeCust(await api('setCredit', c.id, n, f.who.value.trim())); saveBoot(); d.close(); toast(n ? 'อนุมัติเครดิต ' + n + ' วันแล้ว' : 'ยกเลิกเครดิตแล้ว'); render(); }); };
   });
@@ -668,7 +675,8 @@ const ACT = {
   share: v => share(findBill(v)), mail: v => mailDialog(findBill(v)), save: v => saveImage(findBill(v)), bill: v => billDialog(findBill(v)), void: v => voidDialog(findBill(v)),
   kind: v => { S.kind = v; render(); },
   per: v => { S.per = v; render(); }, prev: () => shift(-1), nextp: () => shift(1), goday: v => { if (v <= today()) { S.per = 'day'; S.at = v; render(); } },
-  pay: v => payDialog(findBill(v)), remind: v => { const b = findBill(v), d = diffDays(b.due, today()); lineText(`เรียนคุณลูกค้า ${b.cust}\n${S.boot.company.name || 'J&N International'} ขอแจ้งยอดชำระค่าสินค้า บิลเลขที่ ${b.bill} จำนวน ${money(b.owed)} บาท ${d < 0 ? 'ครบกำหนดแล้วเมื่อวันที่ ' : 'จะครบกำหนดวันที่ '}${thDate(b.due)}\n${payTo(b).map(x => x + '\n').join('')}รบกวนเตรียมชำระเงินด้วยนะคะ ขอบคุณค่ะ`); },
+  pay: v => payDialog(findBill(v)), remind: v => { const b = findBill(v), d = diffDays(b.due, today()); lineText(`${TEST ? 'ทดสอบระบบ ไม่ใช่บิลจริง\n' : ''}เรียนคุณลูกค้า ${b.cust}\n${S.boot.company.name || 'J&N International'} ขอแจ้งยอดชำระค่าสินค้า บิลเลขที่ ${b.bill} จำนวน ${money(b.owed)} บาท ${d < 0 ? 'ครบกำหนดแล้วเมื่อวันที่ ' : 'จะครบกำหนดวันที่ '}${thDate(b.due)}\n${payTo(b).map(x => x + '\n').join('')}รบกวนเตรียมชำระเงินด้วยนะคะ ขอบคุณค่ะ`); },
+  test: v => { if (S.syncing) return toast('กำลังส่งบิล กรุณารอสักครู่'); setTest(v); },
   slip: v => slipDialog(findBill(v)), recheck: () => { if (S.checkBusy) return; S.checks = null; S.checkErr = ''; render(); },
   okshop: v => { const x = chkItem('shops', v); decide('อนุมัติร้านใหม่', `${esc(x.name)}${x.like.length ? '<br><b style="color:var(--deep)">มีร้านที่คล้ายกัน กรุณาโทรถามร้านก่อน</b>' : ''}<br>พนักงานจะได้ค่าคอมลูกค้าใหม่จากร้านนี้`, '', 'อนุมัติ', () => api('approveShop', v, true)); },
   noshop: v => decide('ไม่อนุมัติร้านนี้', esc(chkItem('shops', v).name) + ' จะหายจากรายชื่อของพนักงาน บิลที่ขายไปแล้วยังอยู่', 'เหตุผล', 'ไม่อนุมัติ', w => api('approveShop', v, false, w)),
@@ -731,8 +739,14 @@ function gate(msg) {
   const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = go; s.onerror = () => { s.remove(); if ($('#gmsg')) $('#gmsg').textContent = 'ต้องมีอินเทอร์เน็ตเพื่อเข้าสู่ระบบ'; setTimeout(() => { if ($('#gbtn') && navigator.onLine) gate(); }, 8000); }; document.head.append(s);
 }
 
-const ses = DEMO ? null : LS.get('ses'), kept = ses && ses.exp > Date.now() && LS.get('boot:' + ses.email);
-if (kept) { S.ses = ses; useBoot(kept, true); if (me().admin && !me().van) S.tab = 'check'; render(); flush().then(refresh); } else { if (ses && ses.exp <= Date.now()) { LS.del('boot:' + ses.email); LS.del('ses'); } gate(); }
+/** Signed in, but no copy on this tablet yet (just switched to or from test mode). */
+async function start() {
+  S.ses = ses; $('#app').innerHTML = '<p class="empty">กำลังโหลด</p>';
+  try { const b = await api('boot'); useBoot(b, true); S.tab = b.user.admin && !b.user.van ? 'check' : 'sell'; render(); flush(); }
+  catch (e) { if (e.code === 'GONE' || S.ses !== ses && !S.ses) return; if (TEST) { setTest(null); return; } gate(e.message); }
+}
+const ses = DEMO ? null : LS.get('ses'), kept = ses && ses.exp > Date.now() && LS.get(K('boot', ses.email));
+if (kept) { S.ses = ses; useBoot(kept, true); if (me().admin && !me().van) S.tab = 'check'; render(); flush().then(refresh); } else { if (ses && ses.exp <= Date.now()) { LS.del(K('boot', ses.email)); LS.del('ses'); } if (ses && ses.exp > Date.now()) start(); else gate(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me() && S.ses && !DEMO) flush().then(refresh); });
 if ('serviceWorker' in navigator && !DEMO && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 })();

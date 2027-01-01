@@ -30,7 +30,7 @@ h2{font-size:19px;font-weight:650}
 .rail svg{width:27px;height:27px}
 .badge{position:absolute;top:4px;right:16px;min-width:22px;height:22px;border-radius:11px;background:var(--ink);color:#fff;font-size:13px;line-height:22px;padding:0 6px}
 .top{display:flex;align-items:center;gap:14px;padding:10px 20px;border-bottom:1px solid var(--line);min-height:62px}
-.top b{font-weight:650;font-size:18px}
+.top b{font-weight:650;font-size:18px}.top.test{background:#FFE08A;flex-wrap:wrap}
 .net{font-size:15px;border-radius:16px;padding:4px 12px;background:var(--ok-t);color:var(--ok);font-weight:500}
 .net.wait{background:var(--warn-t);color:var(--warn)}
 .main{overflow:auto;padding:20px;scroll-padding:20px}
